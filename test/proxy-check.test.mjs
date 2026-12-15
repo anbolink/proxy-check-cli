@@ -1,0 +1,348 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { after, before, describe, it } from "node:test";
+import { loadProxyFile, maskProxy, parseProxySpec } from "../src/parser.mjs";
+import { checkProxy, extractGeoSummary } from "../src/probe.mjs";
+import { connectViaProxy } from "../src/protocols.mjs";
+
+describe("parseProxySpec & maskProxy", () => {
+  it("parses URL-style socks5, socks5h, and http proxies", () => {
+    assert.deepEqual(parseProxySpec("socks5://alice:s3cr3t@127.0.0.1:1080"), {
+      protocol: "socks5",
+      host: "127.0.0.1",
+      port: 1080,
+      username: "alice",
+      password: "s3cr3t"
+    });
+
+    assert.deepEqual(parseProxySpec("socks5h://proxy.example:1080"), {
+      protocol: "socks5",
+      host: "proxy.example",
+      port: 1080,
+      username: "",
+      password: ""
+    });
+
+    assert.deepEqual(parseProxySpec("http://u%401:p%3A2@10.0.0.2:8080"), {
+      protocol: "http",
+      host: "10.0.0.2",
+      port: 8080,
+      username: "u@1",
+      password: "p:2"
+    });
+  });
+
+  it("parses bare host:port[:user:pass] and IPv6 specs", () => {
+    assert.deepEqual(parseProxySpec("192.0.2.10:8080", "http"), {
+      protocol: "http",
+      host: "192.0.2.10",
+      port: 8080,
+      username: "",
+      password: ""
+    });
+
+    assert.deepEqual(parseProxySpec("192.0.2.10:1080:user1:pa:ss:word", "socks5"), {
+      protocol: "socks5",
+      host: "192.0.2.10",
+      port: 1080,
+      username: "user1",
+      password: "pa:ss:word"
+    });
+
+    assert.deepEqual(parseProxySpec("[::1]:1080:u:p", "socks5"), {
+      protocol: "socks5",
+      host: "::1",
+      port: 1080,
+      username: "u",
+      password: "p"
+    });
+  });
+
+  it("rejects malformed specs", () => {
+    assert.throws(() => parseProxySpec(""));
+    assert.throws(() => parseProxySpec("ftp://127.0.0.1:21"));
+    assert.throws(() => parseProxySpec("127.0.0.1"));
+    assert.throws(() => parseProxySpec("127.0.0.1:99999"));
+    assert.throws(() => parseProxySpec("127.0.0.1:1080:onlyuser"));
+  });
+
+  it("masks plaintext passwords in display output", () => {
+    const masked = maskProxy({
+      protocol: "socks5",
+      host: "198.51.100.5",
+      port: 1080,
+      username: "alice",
+      password: "super-secret-password"
+    });
+    assert.equal(masked, "socks5://alice:***@198.51.100.5:1080");
+    assert.equal(masked.includes("super-secret-password"), false);
+  });
+
+  it("loads proxy lists from file skipping comments and blanks", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "proxy-check-"));
+    const listPath = path.join(tmpDir, "proxies.txt");
+    await fs.writeFile(
+      listPath,
+      "# comment\n\n127.0.0.1:1080\nhttp://127.0.0.1:8080\n",
+      "utf8"
+    );
+
+    const list = await loadProxyFile(listPath, "socks5");
+    assert.equal(list.length, 2);
+    assert.equal(list[0].protocol, "socks5");
+    assert.equal(list[1].protocol, "http");
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+});
+
+describe("extractGeoSummary", () => {
+  it("normalizes ipwho.is and ipinfo-style payloads", () => {
+    assert.deepEqual(
+      extractGeoSummary({
+        ip: "203.0.113.42",
+        country_code: "US",
+        city: "Seattle",
+        connection: { asn: 7922, isp: "Comcast Cable" }
+      }),
+      {
+        ip: "203.0.113.42",
+        country: "US",
+        city: "Seattle",
+        asn: "AS7922",
+        isp: "Comcast Cable"
+      }
+    );
+
+    assert.deepEqual(
+      extractGeoSummary({
+        ip: "198.51.100.9",
+        country: "DE",
+        region: "Frankfurt",
+        org: "AS24940 Hetzner Online GmbH"
+      }),
+      {
+        ip: "198.51.100.9",
+        country: "DE",
+        city: "Frankfurt",
+        asn: "AS24940",
+        isp: "Hetzner Online GmbH"
+      }
+    );
+  });
+});
+
+describe("local loopback protocol handshakes", () => {
+  let targetServer;
+  let targetPort;
+  let httpEndpointServer;
+  let httpEndpointPort;
+  let httpProxyServer;
+  let httpProxyPort;
+  let socks5OpenServer;
+  let socks5OpenPort;
+  let socks5AuthServer;
+  let socks5AuthPort;
+
+  function createMockSocks5Server({ requireAuth = false, user = "", pass = "" } = {}) {
+    return net.createServer((client) => {
+      let stage = "greeting";
+      let buf = Buffer.alloc(0);
+      let upstream = null;
+
+      const onData = (chunk) => {
+        if (stage === "tunnel") {
+          upstream.write(chunk);
+          return;
+        }
+        buf = Buffer.concat([buf, chunk]);
+
+        if (stage === "greeting") {
+          if (buf.length < 2) return;
+          const nMethods = buf[1];
+          if (buf.length < 2 + nMethods) return;
+          const methods = buf.subarray(2, 2 + nMethods);
+          buf = buf.subarray(2 + nMethods);
+
+          if (requireAuth) {
+            if (!methods.includes(0x02)) {
+              client.end(Buffer.from([0x05, 0xff]));
+              return;
+            }
+            client.write(Buffer.from([0x05, 0x02]));
+            stage = "auth";
+          } else {
+            client.write(Buffer.from([0x05, 0x00]));
+            stage = "request";
+          }
+        }
+
+        if (stage === "auth") {
+          if (buf.length < 2) return;
+          const uLen = buf[1];
+          if (buf.length < 2 + uLen + 1) return;
+          const reqUser = buf.subarray(2, 2 + uLen).toString("utf8");
+          const pLen = buf[2 + uLen];
+          if (buf.length < 3 + uLen + pLen) return;
+          const reqPass = buf.subarray(3 + uLen, 3 + uLen + pLen).toString("utf8");
+          buf = buf.subarray(3 + uLen + pLen);
+
+          if (reqUser !== user || reqPass !== pass) {
+            client.end(Buffer.from([0x01, 0x01]));
+            return;
+          }
+          client.write(Buffer.from([0x01, 0x00]));
+          stage = "request";
+        }
+
+        if (stage === "request") {
+          if (buf.length < 4) return;
+          const atyp = buf[3];
+          let addrLen = 0;
+          let destHost = "";
+          let offset = 4;
+
+          if (atyp === 0x01) {
+            addrLen = 4;
+            if (buf.length < 4 + addrLen + 2) return;
+            destHost = `${buf[4]}.${buf[5]}.${buf[6]}.${buf[7]}`;
+            offset = 8;
+          } else if (atyp === 0x03) {
+            if (buf.length < 5) return;
+            addrLen = buf[4];
+            if (buf.length < 5 + addrLen + 2) return;
+            destHost = buf.subarray(5, 5 + addrLen).toString("utf8");
+            offset = 5 + addrLen;
+          } else {
+            client.end(Buffer.from([0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0]));
+            return;
+          }
+
+          const destPort = buf.readUInt16BE(offset);
+          const leftover = buf.subarray(offset + 2);
+          buf = Buffer.alloc(0);
+          stage = "tunnel";
+
+          upstream = net.createConnection({ host: destHost, port: destPort }, () => {
+            client.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0]));
+            if (leftover.length > 0) upstream.write(leftover);
+          });
+
+          upstream.on("data", (d) => client.write(d));
+          upstream.on("end", () => client.end());
+          upstream.on("error", () => client.destroy());
+        }
+      };
+
+      client.on("data", onData);
+      client.on("error", () => upstream?.destroy());
+      client.on("close", () => upstream?.destroy());
+    });
+  }
+
+  before(async () => {
+    targetServer = net.createServer((sock) => {
+      sock.on("data", (d) => sock.write(d));
+    });
+    await new Promise((resolve) => targetServer.listen(0, "127.0.0.1", resolve));
+    targetPort = targetServer.address().port;
+
+    httpEndpointServer = http.createServer((req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ip: "203.0.113.10",
+          country_code: "JP",
+          city: "Tokyo",
+          connection: { asn: 17676, isp: "Mock ISP" }
+        })
+      );
+    });
+    await new Promise((resolve) => httpEndpointServer.listen(0, "127.0.0.1", resolve));
+    httpEndpointPort = httpEndpointServer.address().port;
+
+    httpProxyServer = http.createServer((_req, res) => {
+      res.writeHead(405).end();
+    });
+    httpProxyServer.on("connect", (req, clientSocket, head) => {
+      const expected = `Basic ${Buffer.from("demo:pass123").toString("base64")}`;
+      if (req.headers["proxy-authorization"] !== expected) {
+        clientSocket.end("HTTP/1.1 407 Proxy Authentication Required\r\n\r\n");
+        return;
+      }
+      const [destHost, destPortRaw] = req.url.split(":");
+      const upstream = net.createConnection({ host: destHost, port: Number(destPortRaw) }, () => {
+        clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        if (head.length > 0) upstream.write(head);
+        upstream.pipe(clientSocket);
+        clientSocket.pipe(upstream);
+      });
+      upstream.on("error", () => clientSocket.destroy());
+    });
+    await new Promise((resolve) => httpProxyServer.listen(0, "127.0.0.1", resolve));
+    httpProxyPort = httpProxyServer.address().port;
+
+    socks5OpenServer = createMockSocks5Server({ requireAuth: false });
+    await new Promise((resolve) => socks5OpenServer.listen(0, "127.0.0.1", resolve));
+    socks5OpenPort = socks5OpenServer.address().port;
+
+    socks5AuthServer = createMockSocks5Server({ requireAuth: true, user: "anbo", pass: "secret" });
+    await new Promise((resolve) => socks5AuthServer.listen(0, "127.0.0.1", resolve));
+    socks5AuthPort = socks5AuthServer.address().port;
+  });
+
+  after(async () => {
+    await Promise.all([
+      new Promise((r) => targetServer.close(r)),
+      new Promise((r) => httpEndpointServer.close(r)),
+      new Promise((r) => httpProxyServer.close(r)),
+      new Promise((r) => socks5OpenServer.close(r)),
+      new Promise((r) => socks5AuthServer.close(r))
+    ]);
+  });
+
+  it("tunnels data over authenticated HTTP CONNECT and rejects invalid credentials with 407", async () => {
+    const valid = parseProxySpec(`http://demo:pass123@127.0.0.1:${httpProxyPort}`);
+    const { socket } = await connectViaProxy(valid, "127.0.0.1", targetPort, 3000);
+    const echoed = await new Promise((resolve, reject) => {
+      socket.once("data", (d) => resolve(d.toString("utf8")));
+      socket.once("error", reject);
+      socket.write("ping-http");
+    });
+    socket.destroy();
+    assert.equal(echoed, "ping-http");
+
+    const invalid = parseProxySpec(`http://demo:wrong@127.0.0.1:${httpProxyPort}`);
+    await assert.rejects(
+      () => connectViaProxy(invalid, "127.0.0.1", targetPort, 3000),
+      /407/
+    );
+  });
+
+  it("tunnels data over SOCKS5 with and without username/password auth", async () => {
+    const openSpec = parseProxySpec(`socks5://127.0.0.1:${socks5OpenPort}`);
+    const openConn = await connectViaProxy(openSpec, "127.0.0.1", targetPort, 3000);
+    openConn.socket.destroy();
+
+    const authSpec = parseProxySpec(`127.0.0.1:${socks5AuthPort}:anbo:secret`, "socks5");
+    const authRes = await checkProxy(authSpec, {
+      endpoint: `http://127.0.0.1:${httpEndpointPort}/`,
+      timeoutMs: 3000
+    });
+    assert.equal(authRes.ok, true);
+    assert.equal(authRes.ip, "203.0.113.10");
+    assert.equal(authRes.asn, "AS17676");
+    assert.equal(authRes.isp, "Mock ISP");
+
+    const badAuth = parseProxySpec(`127.0.0.1:${socks5AuthPort}:anbo:wrong`, "socks5");
+    const badRes = await checkProxy(badAuth, {
+      target: `127.0.0.1:${targetPort}`,
+      timeoutMs: 3000
+    });
+    assert.equal(badRes.ok, false);
+    assert.match(badRes.error, /authentication failed/i);
+  });
+});

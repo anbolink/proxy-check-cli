@@ -1,0 +1,169 @@
+import fs from "node:fs/promises";
+import net from "node:net";
+
+const SUPPORTED_PROTOCOLS = new Set(["socks5", "http"]);
+
+/**
+ * Validate and parse a port number string into an integer (1..65535).
+ * @param {string} portText
+ * @returns {number}
+ */
+function parsePort(portText) {
+  if (!/^\d+$/.test(portText)) {
+    throw new Error(`Invalid port "${portText}"`);
+  }
+  const port = Number(portText);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Port out of range (1-65535): "${portText}"`);
+  }
+  return port;
+}
+
+/**
+ * Parse a proxy specification string into a normalized proxy descriptor.
+ * Supports:
+ *   - socks5://[user:pass@]host:port
+ *   - socks5h://[user:pass@]host:port
+ *   - http://[user:pass@]host:port
+ *   - host:port[:user:pass]
+ *   - [ipv6]:port[:user:pass]
+ * @param {string} raw
+ * @param {"socks5" | "http"} [defaultProtocol="socks5"]
+ */
+export function parseProxySpec(raw, defaultProtocol = "socks5") {
+  if (typeof raw !== "string") {
+    throw new Error("Proxy specification must be a string");
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error("Proxy specification cannot be empty");
+  }
+
+  const normalizedDefault = defaultProtocol.toLowerCase();
+  if (!SUPPORTED_PROTOCOLS.has(normalizedDefault)) {
+    throw new Error(`Unsupported default protocol "${defaultProtocol}" (expected socks5 or http)`);
+  }
+
+  if (trimmed.includes("://")) {
+    let url;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      throw new Error(`Invalid proxy URL "${trimmed}"`);
+    }
+
+    const rawScheme = url.protocol.replace(/:$/, "").toLowerCase();
+    const protocol = rawScheme === "socks5h" ? "socks5" : rawScheme;
+    if (!SUPPORTED_PROTOCOLS.has(protocol)) {
+      throw new Error(`Unsupported proxy scheme "${rawScheme}://" (expected socks5://, socks5h://, or http://)`);
+    }
+
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    if (!host) {
+      throw new Error(`Missing host in proxy URL "${trimmed}"`);
+    }
+    if (!url.port) {
+      throw new Error(`Missing explicit port in proxy URL "${trimmed}"`);
+    }
+
+    return {
+      protocol,
+      host,
+      port: parsePort(url.port),
+      username: url.username ? decodeURIComponent(url.username) : "",
+      password: url.password ? decodeURIComponent(url.password) : ""
+    };
+  }
+
+  let host = "";
+  let rest = "";
+
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    if (closeIdx === -1) {
+      throw new Error(`Unclosed IPv6 bracket in "${trimmed}"`);
+    }
+    host = trimmed.slice(1, closeIdx);
+    if (!host || net.isIP(host) !== 6) {
+      throw new Error(`Invalid IPv6 host in "${trimmed}"`);
+    }
+    if (trimmed[closeIdx + 1] !== ":") {
+      throw new Error(`Missing port after IPv6 address in "${trimmed}"`);
+    }
+    rest = trimmed.slice(closeIdx + 2);
+  } else {
+    const firstColon = trimmed.indexOf(":");
+    if (firstColon === -1) {
+      throw new Error(`Expected host:port in "${trimmed}"`);
+    }
+    host = trimmed.slice(0, firstColon);
+    rest = trimmed.slice(firstColon + 1);
+  }
+
+  if (!host) {
+    throw new Error(`Missing host in "${trimmed}"`);
+  }
+
+  const parts = rest.split(":");
+  const port = parsePort(parts[0]);
+
+  if (parts.length === 1) {
+    return { protocol: normalizedDefault, host, port, username: "", password: "" };
+  }
+  if (parts.length === 2) {
+    throw new Error(`Incomplete credentials in "${trimmed}" (expected host:port:user:pass)`);
+  }
+
+  const username = parts[1];
+  const password = parts.slice(2).join(":");
+  if (!username) {
+    throw new Error(`Empty username in "${trimmed}"`);
+  }
+
+  return {
+    protocol: normalizedDefault,
+    host,
+    port,
+    username,
+    password
+  };
+}
+
+/**
+ * Load proxy specifications from a text file, ignoring empty lines and `#` comments.
+ * @param {string} filePath
+ * @param {"socks5" | "http"} [defaultProtocol="socks5"]
+ */
+export async function loadProxyFile(filePath, defaultProtocol = "socks5") {
+  const content = await fs.readFile(filePath, "utf8");
+  const lines = content.split(/\r?\n/);
+  const specs = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    try {
+      specs.push(parseProxySpec(line, defaultProtocol));
+    } catch (error) {
+      throw new Error(`${filePath}:${i + 1}: ${error.message}`);
+    }
+  }
+
+  return specs;
+}
+
+/**
+ * Format a proxy descriptor for display without exposing the plaintext password.
+ * @param {{ protocol: string, host: string, port: number, username?: string, password?: string }} spec
+ * @returns {string}
+ */
+export function maskProxy(spec) {
+  const hostDisplay = net.isIP(spec.host) === 6 ? `[${spec.host}]` : spec.host;
+  const hasAuth = Boolean(spec.username || spec.password);
+  const auth = hasAuth
+    ? `${encodeURIComponent(spec.username || "")}${spec.password ? ":***" : ""}@`
+    : "";
+  return `${spec.protocol}://${auth}${hostDisplay}:${spec.port}`;
+}

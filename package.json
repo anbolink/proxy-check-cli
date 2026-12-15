@@ -1,0 +1,35 @@
+{
+  "name": "@anbolink/proxy-check-cli",
+  "version": "0.1.0",
+  "description": "Zero-dependency Node.js CLI to verify HTTP CONNECT and SOCKS5 proxies, measure handshake latency, and inspect exit IP and ASN metadata.",
+  "type": "module",
+  "bin": {
+    "proxy-check": "./bin/proxy-check.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "proxy",
+    "socks5",
+    "http-proxy",
+    "networking",
+    "diagnostics",
+    "asn",
+    "cli",
+    "anbolink"
+  ],
+  "author": "AnBoLink",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anbolink/proxy-check-cli.git"
+  },
+  "homepage": "https://anbolink.github.io/cli/getting-started",
+  "bugs": {
+    "url": "https://github.com/anbolink/proxy-check-cli/issues"
+  }
+}
