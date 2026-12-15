@@ -19,7 +19,7 @@
     "cli",
     "anbolink"
   ],
-  "author": "AnBoLink",
+  "author": "AnboVPN",
   "license": "MIT",
   "engines": {
     "node": ">=20.0.0"

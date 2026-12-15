@@ -87,4 +87,4 @@ npm test
 
 ## 开源协议
 
-[MIT](./LICENSE) © 2026 AnBoLink
+[MIT](./LICENSE) © 2026 安泊 VPN

@@ -91,8 +91,8 @@ Prefer checking from a browser or verifying WebRTC / DNS behavior visually? Use 
 ## Documentation
 
 Full guides on protocol differences (`HTTP CONNECT` vs `SOCKS5`), diagnosing `ERR_CONNECTION_RESET`, and ASN verification:
-- [AnBoLink Engineering Docs (English)](https://anbolink.github.io/cli/getting-started)
-- [AnBoLink 技术文档（简体中文）](https://anbolink.github.io/zh/cli/getting-started)
+- [AnboVPN Engineering Docs (English)](https://anbolink.github.io/cli/getting-started)
+- [AnboVPN 技术文档（简体中文）](https://anbolink.github.io/zh/cli/getting-started)
 
 ## Testing
 
@@ -102,4 +102,4 @@ npm test
 
 ## License
 
-[MIT](./LICENSE) © 2026 AnBoLink
+[MIT](./LICENSE) © 2026 AnboVPN
