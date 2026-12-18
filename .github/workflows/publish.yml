@@ -2,6 +2,8 @@ name: Publish to npm
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
@@ -9,6 +11,10 @@ on:
 permissions:
   id-token: write
   contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -18,6 +24,44 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install -g npm@latest && npm --version
-      - run: npm test
-      - run: npm publish --access public --registry=https://registry.npmjs.org/
+      - name: Check whether version needs publishing
+        id: check
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
+            (async () => {
+              const url = "https://registry.npmjs.org/" + encodeURIComponent(pkg.name);
+              const res = await fetch(url);
+              if (res.status === 404) {
+                console.log(`Package ${pkg.name} not found on npm yet; run initial manual publish and bind Trusted Publisher first. Skipping.`);
+                fs.appendFileSync(process.env.GITHUB_OUTPUT, "should_publish=false\n");
+                return;
+              }
+              if (!res.ok) {
+                throw new Error(`Registry check failed with HTTP ${res.status}`);
+              }
+              const data = await res.json();
+              const versions = data.versions || {};
+              if (Object.prototype.hasOwnProperty.call(versions, pkg.version)) {
+                console.log(`${pkg.name}@${pkg.version} is already published on npm. Skipping.`);
+                fs.appendFileSync(process.env.GITHUB_OUTPUT, "should_publish=false\n");
+              } else {
+                console.log(`${pkg.name}@${pkg.version} is not on npm yet. Proceeding to test and publish.`);
+                fs.appendFileSync(process.env.GITHUB_OUTPUT, "should_publish=true\n");
+              }
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
+      - name: Upgrade npm for Trusted Publishing (OIDC)
+        if: steps.check.outputs.should_publish == 'true'
+        run: npm install -g npm@latest && npm --version
+      - name: Run tests
+        if: steps.check.outputs.should_publish == 'true'
+        run: npm test
+      - name: Publish to npm
+        if: steps.check.outputs.should_publish == 'true'
+        run: npm publish --access public --registry=https://registry.npmjs.org/
