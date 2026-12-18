@@ -106,7 +106,7 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000) {
       const reqLines = [
         `GET ${path} HTTP/1.1`,
         `Host: ${urlObj.host}`,
-        "User-Agent: anbolink-proxy-check/0.2.2",
+        "User-Agent: anbolink-proxy-check/0.2.3",
         "Accept: application/json",
         "Accept-Encoding: identity",
         "Connection: close",

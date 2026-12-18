@@ -102,7 +102,7 @@ Options:
   -h, --help                Show this help message
   -v, --version             Show version
 
-Browser tools: https://www.anbolink.com/tools/socks5-proxy-test`);
+Browser tools: https://www.anbolink.com/tools/proxy-check-cli`);
 }
 
 export function parseCliArgs(argv) {

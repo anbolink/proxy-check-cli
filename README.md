@@ -14,7 +14,8 @@
 <p>
   <strong>简体中文</strong> ·
   <a href="https://github.com/anbolink/proxy-check-cli/blob/main/README.en.md">English</a> ·
-  <a href="https://www.anbolink.com/zh/tools/socks5-proxy-test">网页版 SOCKS5 检测</a> ·
+  <a href="https://www.anbolink.com/zh/tools/proxy-check-cli">专项工具页</a> ·
+  <a href="https://www.anbolink.com/zh/tools/socks5-proxy-test">网页版检测</a> ·
   <a href="https://www.anbolink.com/zh">AnBoLink 官网</a>
 </p>
 
@@ -123,7 +124,7 @@ console.log({
 - `--no-color` — 关闭终端 ANSI 彩色输出（管道下自动关闭）
 
 <details>
-<summary>点击查看终端输出示例与批量文件格式（v0.2.2）</summary>
+<summary>点击查看终端输出示例与批量文件格式（v0.2.3）</summary>
 
 `proxies.txt` 示例：
 
@@ -163,6 +164,7 @@ Exported 3 healthy proxies -> ok.txt
   </a>
 </p>
 
+- **[命令行专项介绍页（命令生成器与本地格式校验）](https://www.anbolink.com/zh/tools/proxy-check-cli)** — 图形化拼装 CLI/ESM 参数，纯浏览器检查代理格式与 `***` 脱敏预览
 - **[SOCKS5 代理批量检测](https://www.anbolink.com/zh/tools/socks5-proxy-test)** — 网页端一次检测多条 SOCKS5 代理连通性与出口 IP
 - **[HTTP 代理检测](https://www.anbolink.com/zh/tools/http-proxy-test)** — 检查 HTTP 代理可达性、响应状态与出口归属
 - **[DNS 泄漏检测](https://www.anbolink.com/zh/tools/dns-leak)** — 核对实际 DNS 解析服务器与代理出口是否一致

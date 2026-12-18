@@ -14,7 +14,8 @@
 <p>
   <a href="https://github.com/anbolink/proxy-check-cli/blob/main/README.md">简体中文</a> ·
   <strong>English</strong> ·
-  <a href="https://www.anbolink.com/tools/socks5-proxy-test">Web SOCKS5 Checker</a> ·
+  <a href="https://www.anbolink.com/tools/proxy-check-cli">Official Web Page</a> ·
+  <a href="https://www.anbolink.com/tools/socks5-proxy-test">Web Checker</a> ·
   <a href="https://www.anbolink.com">AnBoLink</a>
 </p>
 
@@ -123,7 +124,7 @@ console.log({
 - `--no-color` — Disable ANSI color output (auto-disabled in pipes / `NO_COLOR`)
 
 <details>
-<summary>View example terminal output & batch file format (v0.2.2)</summary>
+<summary>View example terminal output & batch file format (v0.2.3)</summary>
 
 Example `proxies.txt`:
 
@@ -163,6 +164,7 @@ Powered by **[AnBoLink (AnboVPN)](https://www.anbolink.com)** — free zero-logi
   </a>
 </p>
 
+- **[Official Tool Page (Command Builder & Local Validator)](https://www.anbolink.com/tools/proxy-check-cli)** — Build CLI/ESM snippets visually and verify proxy syntax offline with `***` redaction
 - **[SOCKS5 Proxy Checker](https://www.anbolink.com/tools/socks5-proxy-test)** — Test SOCKS5 proxy reachability and exit IP online
 - **[HTTP Proxy Checker](https://www.anbolink.com/tools/http-proxy-test)** — Verify HTTP proxy connectivity and response status
 - **[DNS Leak Test](https://www.anbolink.com/tools/dns-leak)** — Compare actual DNS resolvers against your proxy exit
