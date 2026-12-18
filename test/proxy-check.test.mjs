@@ -5,9 +5,14 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { computeLatencyStats, sortCheckResults } from "../src/cli.mjs";
 import { loadProxyFile, maskProxy, parseProxySpec } from "../src/parser.mjs";
-import { checkProxy, extractGeoSummary } from "../src/probe.mjs";
+import { checkProxy, classifyIpType, extractGeoSummary } from "../src/probe.mjs";
 import { connectViaProxy } from "../src/protocols.mjs";
+
+const CLI_BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/proxy-check.mjs");
 
 describe("parseProxySpec & maskProxy", () => {
   it("parses URL-style socks5, socks5h, and http proxies", () => {
@@ -344,5 +349,97 @@ describe("local loopback protocol handshakes", () => {
     });
     assert.equal(badRes.ok, false);
     assert.match(badRes.error, /authentication failed/i);
+  });
+
+  it("classifies ISP, Hosting, and Unknown IP types accurately", () => {
+    assert.equal(
+      classifyIpType({ asn: "AS7922", isp: "Comcast Cable Communications" }),
+      "isp"
+    );
+    assert.equal(
+      classifyIpType({ asn: "AS16509", isp: "Amazon.com, Inc.", hosting: false }),
+      "hosting"
+    );
+    assert.equal(
+      classifyIpType({ asn: "AS24940", org: "Hetzner Online GmbH" }),
+      "hosting"
+    );
+    assert.equal(
+      classifyIpType({ asn: "AS99999", isp: "Custom Local Lab Network" }),
+      "unknown"
+    );
+  });
+
+  it("computes min/p50/p95 latency stats and sorts results while pinning direct baseline", () => {
+    const stats = computeLatencyStats([
+      { ok: true, totalMs: 320 },
+      { ok: false, totalMs: 10 },
+      { ok: true, totalMs: 110 },
+      { ok: true, totalMs: 210 }
+    ]);
+    assert.deepEqual(stats, { minMs: 110, p50Ms: 210, p95Ms: 320 });
+    assert.equal(computeLatencyStats([{ ok: false, totalMs: 50 }]), null);
+
+    const sorted = sortCheckResults(
+      [
+        { mode: "direct", ok: true, totalMs: 400 },
+        { mode: "endpoint", proxy: "socks5://b", ok: false, totalMs: 5 },
+        { mode: "endpoint", proxy: "socks5://slow", ok: true, totalMs: 300 },
+        { mode: "endpoint", proxy: "socks5://fast", ok: true, totalMs: 80 }
+      ],
+      "latency"
+    );
+    assert.equal(sorted[0].mode, "direct");
+    assert.equal(sorted[1].proxy, "socks5://fast");
+    assert.equal(sorted[2].proxy, "socks5://slow");
+    assert.equal(sorted[3].ok, false);
+  });
+
+  it("exports healthy proxies via --export-ok without leaking passwords in --json output", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "proxy-check-export-"));
+    const exportPath = path.join(tmpDir, "ok.txt");
+    try {
+      const cliRun = await new Promise((resolve, reject) => {
+        const child = spawn(
+          process.execPath,
+          [
+            CLI_BIN_PATH,
+            "--proxy",
+            `127.0.0.1:${socks5AuthPort}:anbo:secret`,
+            "--proxy",
+            `127.0.0.1:${socks5AuthPort}:anbo:wrongpass`,
+            "--endpoint",
+            `http://127.0.0.1:${httpEndpointPort}/`,
+            "--sort",
+            "latency",
+            "--export-ok",
+            exportPath,
+            "--json"
+          ],
+          { stdio: ["ignore", "pipe", "pipe"] }
+        );
+        let stdout = "";
+        let stderr = "";
+        child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+        child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+        child.on("error", reject);
+        child.on("close", (status) => resolve({ status, stdout, stderr }));
+      });
+      assert.equal(cliRun.status, 1, `stderr: ${cliRun.stderr}\nstdout: ${cliRun.stdout}`);
+      assert.equal(cliRun.stdout.includes("secret"), false);
+      assert.equal(cliRun.stdout.includes("wrongpass"), false);
+
+      const jsonOut = JSON.parse(cliRun.stdout);
+      assert.equal(jsonOut.summary.total, 2);
+      assert.equal(jsonOut.summary.passed, 1);
+      assert.equal(jsonOut.summary.failed, 1);
+      assert.equal(typeof jsonOut.summary.latency.p50Ms, "number");
+      assert.equal(jsonOut.results[0].ok, true);
+
+      const exported = await fs.readFile(exportPath, "utf8");
+      assert.equal(exported.trim(), `socks5://anbo:secret@127.0.0.1:${socks5AuthPort}`);
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true });
+    }
   });
 });

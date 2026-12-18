@@ -130,13 +130,13 @@ export function parseProxySpec(raw, defaultProtocol = "socks5") {
 }
 
 /**
- * Load proxy specifications from a text file, ignoring empty lines and `#` comments.
- * @param {string} filePath
+ * Parse newline-delimited proxy specifications from text, ignoring empty lines and `#` comments.
+ * @param {string} content
  * @param {"socks5" | "http"} [defaultProtocol="socks5"]
+ * @param {string} [sourceLabel="input"]
  */
-export async function loadProxyFile(filePath, defaultProtocol = "socks5") {
-  const content = await fs.readFile(filePath, "utf8");
-  const lines = content.split(/\r?\n/);
+export function parseProxyText(content, defaultProtocol = "socks5", sourceLabel = "input") {
+  const lines = String(content || "").split(/\r?\n/);
   const specs = [];
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -147,11 +147,35 @@ export async function loadProxyFile(filePath, defaultProtocol = "socks5") {
     try {
       specs.push(parseProxySpec(line, defaultProtocol));
     } catch (error) {
-      throw new Error(`${filePath}:${i + 1}: ${error.message}`);
+      throw new Error(`${sourceLabel}:${i + 1}: ${error.message}`);
     }
   }
 
   return specs;
+}
+
+/**
+ * Load proxy specifications from a text file, ignoring empty lines and `#` comments.
+ * @param {string} filePath
+ * @param {"socks5" | "http"} [defaultProtocol="socks5"]
+ */
+export async function loadProxyFile(filePath, defaultProtocol = "socks5") {
+  const content = await fs.readFile(filePath, "utf8");
+  return parseProxyText(content, defaultProtocol, filePath);
+}
+
+/**
+ * Format a proxy descriptor as a full canonical URL (only for explicit local file export).
+ * @param {{ protocol: string, host: string, port: number, username?: string, password?: string }} spec
+ * @returns {string}
+ */
+export function formatProxyUrl(spec) {
+  const hostDisplay = net.isIP(spec.host) === 6 ? `[${spec.host}]` : spec.host;
+  const hasAuth = Boolean(spec.username || spec.password);
+  const auth = hasAuth
+    ? `${encodeURIComponent(spec.username || "")}${spec.password ? `:${encodeURIComponent(spec.password)}` : ""}@`
+    : "";
+  return `${spec.protocol}://${auth}${hostDisplay}:${spec.port}`;
 }
 
 /**

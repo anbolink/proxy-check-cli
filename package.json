@@ -1,6 +1,6 @@
 {
   "name": "@anbowork/proxy-check-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "零依赖 Node.js 代理检测 CLI：验证 HTTP CONNECT 与 SOCKS5 代理连通性、测量握手延迟，并核对出口 IP 与 ASN 信息。",
   "type": "module",
   "bin": {

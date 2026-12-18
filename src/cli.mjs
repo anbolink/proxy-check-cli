@@ -1,9 +1,75 @@
+import fs from "node:fs/promises";
 import { createRequire } from "node:module";
-import { loadProxyFile, parseProxySpec } from "./parser.mjs";
+import { formatProxyUrl, loadProxyFile, parseProxySpec, parseProxyText } from "./parser.mjs";
 import { checkDirect, checkProxy, DEFAULT_ENDPOINT } from "./probe.mjs";
 
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json");
+
+function paint(enabled, code, text) {
+  return enabled ? `\x1b[${code}m${text}\x1b[0m` : text;
+}
+
+async function readStdinText() {
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+function formatIpTypeLabel(ipType) {
+  if (ipType === "isp") return "ISP";
+  if (ipType === "hosting") return "Hosting";
+  return "-";
+}
+
+/**
+ * Compute min, p50, and p95 latency in ms across successful probes.
+ */
+export function computeLatencyStats(results) {
+  const values = results
+    .filter((r) => r && r.ok && Number.isFinite(r.totalMs))
+    .map((r) => r.totalMs)
+    .sort((a, b) => a - b);
+  if (values.length === 0) {
+    return null;
+  }
+  const pickPercentile = (p) => {
+    const idx = Math.max(0, Math.min(values.length - 1, Math.ceil(p * values.length) - 1));
+    return values[idx];
+  };
+  return {
+    minMs: values[0],
+    p50Ms: pickPercentile(0.5),
+    p95Ms: pickPercentile(0.95)
+  };
+}
+
+/**
+ * Sort proxy results by latency or status while keeping a leading direct baseline first.
+ */
+export function sortCheckResults(results, sortBy) {
+  if (!sortBy) {
+    return results;
+  }
+  const directRows = results.filter((r) => r.mode === "direct");
+  const proxyRows = results.filter((r) => r.mode !== "direct");
+
+  proxyRows.sort((a, b) => {
+    if (a.ok !== b.ok) {
+      return a.ok ? -1 : 1;
+    }
+    if (sortBy === "latency") {
+      const aLat = Number.isFinite(a.totalMs) ? a.totalMs : Number.POSITIVE_INFINITY;
+      const bLat = Number.isFinite(b.totalMs) ? b.totalMs : Number.POSITIVE_INFINITY;
+      return aLat - bLat;
+    }
+    return 0;
+  });
+
+  return [...directRows, ...proxyRows];
+}
 
 export function printHelp() {
   console.log(`proxy-check v${pkg.version} — Zero-dependency HTTP CONNECT & SOCKS5 proxy checker
@@ -11,6 +77,7 @@ export function printHelp() {
 Usage:
   proxy-check --proxy <spec> [options]
   proxy-check --file <path> [options]
+  cat proxies.txt | proxy-check [options]
 
 Proxy formats:
   socks5://[user:pass@]host:port
@@ -20,19 +87,22 @@ Proxy formats:
 
 Options:
   -p, --proxy <spec>        Proxy specification (repeatable)
-  -f, --file <path>         Read proxy list from file (# comments & blank lines ignored)
+  -f, --file <path>         Read proxy list from file (use - for STDIN; # comments ignored)
   -t, --type <proto>        Default protocol for bare host:port[:user:pass] (socks5|http, default: socks5)
       --target <host:port>  Test raw TCP/TLS tunnel reachability without external HTTP probe
       --endpoint <url>      Custom IP/ASN JSON endpoint (default: ${DEFAULT_ENDPOINT})
       --direct              Also run a direct baseline check (local DNS + exit IP) for comparison
+      --sort <mode>         Sort proxy rows by latency or status (latency|status)
+      --retries <n>         Retry failed proxies up to n times (0..3, default: 0)
+      --export-ok <path>    Write healthy proxies to a file (one canonical URL per line)
       --timeout <ms>        Per-proxy timeout in ms (default: 8000)
   -c, --concurrency <n>     Max concurrent checks (default: 5)
       --json                Output machine-readable JSON
+      --no-color            Disable ANSI color output
   -h, --help                Show this help message
   -v, --version             Show version
 
-Browser tools: https://www.anbolink.com/tools
-Documentation: https://anbolink.github.io/cli/getting-started`);
+Browser tools: https://www.anbolink.com/tools/socks5-proxy-test`);
 }
 
 export function parseCliArgs(argv) {
@@ -43,9 +113,13 @@ export function parseCliArgs(argv) {
     target: null,
     endpoint: DEFAULT_ENDPOINT,
     direct: false,
+    sort: null,
+    retries: 0,
+    exportOk: null,
     timeoutMs: 8000,
     concurrency: 5,
     json: false,
+    noColor: false,
     help: false,
     version: false
   };
@@ -90,6 +164,25 @@ export function parseCliArgs(argv) {
       case "--direct":
         opts.direct = true;
         break;
+      case "--sort": {
+        const mode = nextValue().toLowerCase();
+        if (mode !== "latency" && mode !== "status") {
+          throw new Error("--sort must be 'latency' or 'status'");
+        }
+        opts.sort = mode;
+        break;
+      }
+      case "--retries": {
+        const val = Number(nextValue());
+        if (!Number.isInteger(val) || val < 0 || val > 3) {
+          throw new Error("--retries must be an integer between 0 and 3");
+        }
+        opts.retries = val;
+        break;
+      }
+      case "--export-ok":
+        opts.exportOk = nextValue();
+        break;
       case "--timeout": {
         const val = Number(nextValue());
         if (!Number.isInteger(val) || val < 100) {
@@ -109,6 +202,9 @@ export function parseCliArgs(argv) {
       }
       case "--json":
         opts.json = true;
+        break;
+      case "--no-color":
+        opts.noColor = true;
         break;
       default:
         if (arg.startsWith("-")) {
@@ -138,9 +234,9 @@ async function runWithConcurrency(items, limit, worker) {
   return results;
 }
 
-function formatTable(rows) {
+export function formatTable(rows, { color = false } = {}) {
   if (rows.length === 0) return "";
-  const headers = ["STATUS", "PROXY", "LATENCY", "EXIT IP", "COUNTRY", "ASN / ISP", "DETAIL"];
+  const headers = ["STATUS", "PROXY", "LATENCY", "EXIT IP", "COUNTRY", "ASN / ISP", "IP TYPE", "DETAIL"];
   const data = rows.map((r) => [
     r.ok ? "OK" : "FAIL",
     r.proxy,
@@ -148,24 +244,50 @@ function formatTable(rows) {
     r.ip || "-",
     r.country || "-",
     [r.asn, r.isp].filter(Boolean).join(" ") || "-",
-    r.ok ? (r.mode === "target" ? `connected ${r.target}` : `handshake ${r.handshakeMs ?? r.dnsMs ?? 0}ms`) : r.error || "failed"
+    formatIpTypeLabel(r.ipType),
+    r.ok
+      ? (r.mode === "target"
+          ? `connected ${r.target}`
+          : `handshake ${r.handshakeMs ?? r.dnsMs ?? 0}ms${r.attempts > 1 ? ` (try ${r.attempts})` : ""}`)
+      : r.error || "failed"
   ]);
 
   const widths = headers.map((h, idx) =>
     Math.min(48, Math.max(h.length, ...data.map((row) => row[idx].length)))
   );
 
-  const renderRow = (cols) =>
+  const colorizeCell = (colIdx, padded, rowIdx) => {
+    if (!color || rowIdx < 0) return padded;
+    const rawRow = rows[rowIdx];
+    if (colIdx === 0) {
+      return paint(true, rawRow.ok ? "32" : "31", padded);
+    }
+    if (colIdx === 2 && rawRow.ok && Number.isFinite(rawRow.totalMs)) {
+      const latCode = rawRow.totalMs < 250 ? "32" : rawRow.totalMs < 700 ? "33" : "31";
+      return paint(true, latCode, padded);
+    }
+    if (colIdx === 6) {
+      if (rawRow.ipType === "isp") return paint(true, "32", padded);
+      if (rawRow.ipType === "hosting") return paint(true, "33", padded);
+    }
+    return padded;
+  };
+
+  const renderRow = (cols, rowIdx = -1) =>
     cols
       .map((col, idx) => {
         const str = col.length > widths[idx] ? `${col.slice(0, widths[idx] - 3)}...` : col;
-        return str.padEnd(widths[idx]);
+        const padded = str.padEnd(widths[idx]);
+        return colorizeCell(idx, padded, rowIdx);
       })
       .join("  ");
 
-  const lines = [renderRow(headers), widths.map((w) => "-".repeat(w)).join("  ")];
-  for (const row of data) {
-    lines.push(renderRow(row));
+  const lines = [
+    paint(color, "1;36", renderRow(headers)),
+    paint(color, "90", widths.map((w) => "-".repeat(w)).join("  "))
+  ];
+  for (let i = 0; i < data.length; i += 1) {
+    lines.push(renderRow(data[i], i));
   }
   return lines.join("\n");
 }
@@ -183,41 +305,69 @@ export async function main(argv = process.argv.slice(2)) {
   }
 
   const specs = opts.proxies.map((raw) => parseProxySpec(raw, opts.type));
-  if (opts.file) {
+  if (opts.file === "-") {
+    const stdinText = await readStdinText();
+    specs.push(...parseProxyText(stdinText, opts.type, "stdin"));
+  } else if (opts.file) {
     const fromFile = await loadProxyFile(opts.file, opts.type);
     specs.push(...fromFile);
+  } else if (specs.length === 0 && !opts.direct && !process.stdin.isTTY) {
+    const stdinText = await readStdinText();
+    if (stdinText.trim()) {
+      specs.push(...parseProxyText(stdinText, opts.type, "stdin"));
+    }
   }
 
   if (specs.length === 0 && !opts.direct) {
     printHelp();
-    console.error("\nError: provide at least one --proxy, --file, or --direct.");
+    console.error("\nError: provide at least one --proxy, --file, STDIN list, or --direct.");
     return 1;
   }
 
-  const results = [];
+  const specRegistry = new WeakMap();
+  const rawResults = [];
   if (opts.direct) {
-    results.push(await checkDirect({ endpoint: opts.endpoint, timeoutMs: opts.timeoutMs }));
+    rawResults.push(await checkDirect({ endpoint: opts.endpoint, timeoutMs: opts.timeoutMs }));
   }
 
   if (specs.length > 0) {
-    const proxyResults = await runWithConcurrency(specs, opts.concurrency, (spec) =>
-      checkProxy(spec, {
+    const proxyResults = await runWithConcurrency(specs, opts.concurrency, async (spec) => {
+      const res = await checkProxy(spec, {
         endpoint: opts.endpoint,
         target: opts.target,
-        timeoutMs: opts.timeoutMs
-      })
-    );
-    results.push(...proxyResults);
+        timeoutMs: opts.timeoutMs,
+        retries: opts.retries
+      });
+      specRegistry.set(res, spec);
+      return res;
+    });
+    rawResults.push(...proxyResults);
   }
 
+  const results = sortCheckResults(rawResults, opts.sort);
   const passed = results.filter((r) => r.ok).length;
   const failed = results.length - passed;
+  const latency = computeLatencyStats(results);
+
+  let exportedCount = 0;
+  if (opts.exportOk) {
+    const okLines = results
+      .filter((r) => r.ok && specRegistry.has(r))
+      .map((r) => formatProxyUrl(specRegistry.get(r)));
+    exportedCount = okLines.length;
+    await fs.writeFile(opts.exportOk, okLines.length > 0 ? `${okLines.join("\n")}\n` : "", "utf8");
+  }
 
   if (opts.json) {
     console.log(
       JSON.stringify(
         {
-          summary: { total: results.length, passed, failed },
+          summary: {
+            total: results.length,
+            passed,
+            failed,
+            ...(latency ? { latency } : {})
+          },
           results
         },
         null,
@@ -225,11 +375,18 @@ export async function main(argv = process.argv.slice(2)) {
       )
     );
   } else {
-    console.log(formatTable(results));
-    if (opts.direct && results[0]?.ok && results[0].dnsIps?.length) {
+    const useColor = Boolean(process.stdout.isTTY) && !opts.noColor && !("NO_COLOR" in process.env);
+    console.log(formatTable(results, { color: useColor }));
+    if (opts.direct && results[0]?.mode === "direct" && results[0]?.ok && results[0].dnsIps?.length) {
       console.log(`\nLocal DNS (${new URL(opts.endpoint).hostname}): ${results[0].dnsIps.join(", ")}`);
     }
     console.log(`\nSummary: ${passed} passed, ${failed} failed (${results.length} total)`);
+    if (latency) {
+      console.log(`Latency: min ${latency.minMs}ms | p50 ${latency.p50Ms}ms | p95 ${latency.p95Ms}ms`);
+    }
+    if (opts.exportOk) {
+      console.log(`Exported ${exportedCount} healthy proxies -> ${opts.exportOk}`);
+    }
   }
 
   return failed > 0 ? 1 : 0;

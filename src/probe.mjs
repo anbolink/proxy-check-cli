@@ -106,7 +106,7 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000) {
       const reqLines = [
         `GET ${path} HTTP/1.1`,
         `Host: ${urlObj.host}`,
-        "User-Agent: anbolink-proxy-check/0.1.0",
+        "User-Agent: anbolink-proxy-check/0.2.0",
         "Accept: application/json",
         "Accept-Encoding: identity",
         "Connection: close",
@@ -179,6 +179,110 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000) {
   });
 }
 
+const HOSTING_KEYWORDS = [
+  "amazon",
+  "aws",
+  "google",
+  "gcp",
+  "microsoft",
+  "azure",
+  "digitalocean",
+  "linode",
+  "akamai connected",
+  "vultr",
+  "hetzner",
+  "ovh",
+  "contabo",
+  "choopa",
+  "leaseweb",
+  "oracle",
+  "alibaba",
+  "aliyun",
+  "tencent",
+  "huawei cloud",
+  "cloudflare",
+  "fastly",
+  "scaleway",
+  "upcloud",
+  "kamatera",
+  "rackspace",
+  "m247",
+  "datacamp",
+  "cdn77",
+  "hostinger",
+  "ionos",
+  "datacenter",
+  "data center",
+  "hosting",
+  "cloud",
+  "vps",
+  "colo"
+];
+
+const ISP_KEYWORDS = [
+  "comcast",
+  "xfinity",
+  "verizon",
+  "at&t",
+  "charter",
+  "spectrum",
+  "cox",
+  "t-mobile",
+  "deutsche telekom",
+  "vodafone",
+  "orange",
+  "telefonica",
+  "british telecom",
+  "bt group",
+  "virgin media",
+  "ntt",
+  "kddi",
+  "softbank",
+  "rakuten",
+  "chinanet",
+  "china telecom",
+  "china unicom",
+  "china mobile",
+  "bell canada",
+  "rogers",
+  "telus",
+  "kpn",
+  "swisscom",
+  "bouygues",
+  "fastweb",
+  "broadband",
+  "fiber",
+  "fibre",
+  "cable",
+  "residential",
+  "telecom",
+  "isp"
+];
+
+/**
+ * Heuristically classify exit IP type from ASN / ISP / org / hosting metadata.
+ * @returns {"hosting" | "isp" | "unknown"}
+ */
+export function classifyIpType({ asn = null, isp = null, org = null, hosting = null } = {}) {
+  if (hosting === true) {
+    return "hosting";
+  }
+  const combined = [isp, org, asn]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+  if (!combined) {
+    return "unknown";
+  }
+  if (HOSTING_KEYWORDS.some((kw) => combined.includes(kw))) {
+    return "hosting";
+  }
+  if (ISP_KEYWORDS.some((kw) => combined.includes(kw))) {
+    return "isp";
+  }
+  return "unknown";
+}
+
 /**
  * Extract normalized IP, location, ASN and ISP fields from common IP inspection JSON payloads.
  */
@@ -226,7 +330,7 @@ function buildProbeUrl(endpoint) {
 /**
  * Verify a single proxy specification either against an HTTP/HTTPS IP endpoint or a raw TCP target.
  */
-export async function checkProxy(proxySpec, options = {}) {
+async function checkProxyOnce(proxySpec, options = {}) {
   const timeoutMs = options.timeoutMs ?? 8000;
   const startedAt = Date.now();
   const masked = maskProxy(proxySpec);
@@ -256,6 +360,7 @@ export async function checkProxy(proxySpec, options = {}) {
         city: null,
         asn: null,
         isp: null,
+        ipType: null,
         error: null
       };
     } catch (err) {
@@ -274,6 +379,7 @@ export async function checkProxy(proxySpec, options = {}) {
         city: null,
         asn: null,
         isp: null,
+        ipType: null,
         error: err.message
       };
     }
@@ -310,6 +416,12 @@ export async function checkProxy(proxySpec, options = {}) {
     }
 
     const geo = extractGeoSummary(parsed);
+    const ipType = classifyIpType({
+      asn: geo.asn,
+      isp: geo.isp,
+      org: parsed.org || parsed.connection?.org || null,
+      hosting: parsed.hosting ?? parsed.security?.hosting ?? null
+    });
     return {
       mode: "endpoint",
       proxy: masked,
@@ -321,6 +433,7 @@ export async function checkProxy(proxySpec, options = {}) {
       totalMs: Date.now() - startedAt,
       statusCode: resp.statusCode,
       ...geo,
+      ipType,
       error: null
     };
   } catch (err) {
@@ -339,9 +452,32 @@ export async function checkProxy(proxySpec, options = {}) {
       city: null,
       asn: null,
       isp: null,
+      ipType: null,
       error: err.message
     };
   }
+}
+
+/**
+ * Verify a single proxy specification with optional retries on failure.
+ */
+export async function checkProxy(proxySpec, options = {}) {
+  const maxRetries = Math.max(0, Math.min(3, Number(options.retries ?? 0) || 0));
+  let latest = null;
+  let attempts = 0;
+
+  for (let i = 0; i <= maxRetries; i += 1) {
+    attempts += 1;
+    latest = await checkProxyOnce(proxySpec, options);
+    if (latest.ok) {
+      break;
+    }
+  }
+
+  return {
+    ...latest,
+    attempts
+  };
 }
 
 /**
@@ -393,6 +529,12 @@ export async function checkDirect(options = {}) {
 
     const parsed = JSON.parse(resp.body);
     const geo = extractGeoSummary(parsed);
+    const ipType = classifyIpType({
+      asn: geo.asn,
+      isp: geo.isp,
+      org: parsed.org || parsed.connection?.org || null,
+      hosting: parsed.hosting ?? parsed.security?.hosting ?? null
+    });
 
     return {
       mode: "direct",
@@ -405,6 +547,8 @@ export async function checkDirect(options = {}) {
       totalMs: Date.now() - startedAt,
       statusCode: resp.statusCode,
       ...geo,
+      ipType,
+      attempts: 1,
       error: null
     };
   } catch (err) {
@@ -423,6 +567,8 @@ export async function checkDirect(options = {}) {
       city: null,
       asn: null,
       isp: null,
+      ipType: null,
+      attempts: 1,
       error: err.message
     };
   }
