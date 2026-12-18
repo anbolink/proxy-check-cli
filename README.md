@@ -2,7 +2,7 @@
 
 # proxy-check-cli
 
-**零依赖 Node.js 代理检测 CLI — 并发验证 HTTP CONNECT / SOCKS5 连通性、延迟分位、出口 ISP/机房归属与可用节点筛选**
+**零依赖 Node.js 代理与住宅 IP 检测 CLI + MCP Server — 支持 SOCKS5/SOCKS4/HTTP/HTTPS 代理验证、住宅/家宽/原生 IP/风险纯度识别、AI 平台解锁检测与智能筛选导出**
 
 <p>
   <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
@@ -20,137 +20,157 @@
 </p>
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=2" alt="proxy-check-cli 批量测速与健康筛选演示" width="900" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=3" alt="proxy-check-cli 批量测速与健康筛选演示" width="900" />
 </p>
 
 </div>
 
 ---
 
-## 为什么选择 `proxy-check-cli`（对比主流工具）
+## 为什么选择 `proxy-check-cli`（v0.3.0）
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=2" alt="proxy-check-cli 对比 curl、Python 脚本与在线检测站" width="900" />
 </p>
 
-- **账密纯本地验证、全链路脱敏 `***`** — 所有代理账号密码仅在本地完成 SOCKS5（RFC 1929）或 HTTP `Basic` 握手，不上传任何第三方在线检测站；终端与 `--json` 输出密码一律脱敏为 `***`。
-- **测速排序 + 分位统计 + 一键导出健康节点** — 支持 `--sort latency` 自动把最快可用节点排在最前，输出 `min / p50 / p95` 延迟分布，并通过 `--export-ok ok.txt` 只保留健康节点落盘。
-- **自动区分 ISP 住宅 IP 与 Hosting 机房段** — 结合出口 ASN / 运营商信息直接标出 `ISP` 或 `Hosting`，一眼核对代理真实属性。
-- **支持管道 STDIN 与失败重试** — 支持 `cat proxies.txt | proxy-check` 流式批量接入 CI/Shell 脚本，支持 `--retries` 自动重试抖动节点。
+- **住宅 / 家宽 / 移动 / 原生 IP 与风险评分深度识别** — 自动区分 **家宽住宅（Residential）**、**移动蜂窝（Mobile）**、**静态 ISP**、**机房（Datacenter）** 与 **VPN/Tor/代理池**；支持 `--deep` 结合 rDNS（PTR）特征与 RIPEstat RIR 注册地核对 **原生 IP（Native）vs 广播 IP（Broadcast）**，并输出 `0–100` 风险评分与纯净度等级。
+- **主流 AI 平台连通与解锁一键检测** — 内置检测 **OpenAI、Claude、Gemini、Grok/xAI、Cursor、DeepSeek、Perplexity、GitHub、HuggingFace** 以及自定义 `--probe-url`，自动识别地区限制（Geo-block）、Cloudflare 质询（`cf-mitigated`）与限流（429）。
+- **全协议握手 + 纯本地脱敏 `***`** — 原生支持 `socks5://`、`socks5h://`、`socks4://`、`socks4a://`、`http://`、`https://`（TLS 隧道代理）及 `user:pass@host:port`、`host:port:user:pass`；账密仅在本地握手，终端与 JSON 输出一律脱敏为 `***`。
+- **静态 vs 轮换检测 + 精准筛选导出** — 支持 `--check-rotation` 检测动态住宅轮换 IP，`--only-home` / `--only-residential` / `--only-native` / `--clean-only` / `--require-ai` 一条龙筛选节点，并导出为 `url`、`hostport`、`json` 或 `csv`。
+- **内置零依赖 MCP Server** — 直接通过 `npx -y @anbowork/proxy-check-cli mcp` 接入 **Claude Code / Cursor / Antigravity / Windsurf**，让 AI Agent 原生拥有测代理、查家宽、测 AI 解锁能力。
 
 ---
 
 ## 3 秒快速开始
 
-无需克隆仓库，直接通过 `npx` 检测单条代理：
+### 1. 查询任意 IP 是否为住宅 / 家宽 / 原生 IP / 低风险
+
+```bash
+npx @anbowork/proxy-check-cli ip 73.15.1.1 172.58.1.1 52.95.110.1 185.220.101.1
+```
+
+### 2. 检测代理连通性 + 家宽归属 + 原生 IP + AI 解锁
 
 ```bash
 npx @anbowork/proxy-check-cli \
-  -p "socks5://user:pass@198.51.100.10:1080"
+  -p "socks5://user:pass@198.51.100.10:1080" \
+  --deep --ai openai,claude,gemini,cursor --check-rotation
 ```
 
-从文件批量测速、与直连对比、按延迟排序并只导出可用代理：
+### 3. 直接测试本机或代理的 AI 平台解锁状态
+
+```bash
+# 测试当前网络直连 AI 平台解锁
+npx @anbowork/proxy-check-cli ai all
+
+# 测试指定代理对 OpenAI / Claude / Gemini 的解锁情况
+npx @anbowork/proxy-check-cli ai openai,claude,gemini \
+  -p "http://user:pass@198.51.100.10:8080"
+```
+
+### 4. 批量筛选纯净美国原生家宽代理并导出 CSV / URL
 
 ```bash
 npx @anbowork/proxy-check-cli -f proxies.txt \
-  --direct --sort latency --export-ok ok.txt
+  --only-home --only-native --clean-only --country US \
+  --require-ai openai,claude --sort latency \
+  --export-ok clean-us-home.csv --export-format csv
 ```
 
-通过 STDIN 管道读取并输出 JSON（适合自动化脚本）：
+### 5. 作为 MCP Server 接入 AI 编程工具
 
-```bash
-cat proxies.txt | npx @anbowork/proxy-check-cli \
-  --concurrency 10 --retries 1 --json
+在 Claude Code、Cursor、Antigravity 或 Windsurf 的 MCP 配置中加入：
+
+```json
+{
+  "mcpServers": {
+    "proxy-check": {
+      "command": "npx",
+      "args": ["-y", "@anbowork/proxy-check-cli", "mcp"]
+    }
+  }
+}
 ```
 
-或全局安装后随时调用 `proxy-check`：
-
-```bash
-npm install -g @anbowork/proxy-check-cli
-proxy-check -p "http://user:pass@198.51.100.10:8080" --direct
-```
+可用 MCP 工具：`check_ip`、`check_proxy`、`check_ai_access`、`filter_proxies`。
 
 ---
 
-## Node.js 编程调用
-
-除了命令行，也可以直接作为零依赖 ESM 模块导入到测试脚本或后端健康检查任务中：
+## Node.js 编程调用（ESM）
 
 ```js
 import {
   parseProxySpec,
+  checkIp,
   checkProxy,
-  computeLatencyStats
+  checkAiAccess,
+  filterCheckResults
 } from "@anbowork/proxy-check-cli";
 
-const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
-const res = await checkProxy(spec, { timeoutMs: 5000, retries: 1 });
-
+// 1. 直接查询 IP 是否为家宽 / 原生 / 低风险
+const ipInfo = await checkIp("73.15.1.1", { deep: true });
 console.log({
-  ok: res.ok,
-  ip: res.ip,
-  ipType: res.ipType, // "isp" | "hosting" | "unknown"
-  stats: computeLatencyStats([res])
+  category: ipInfo.ipCategory,       // "residential" | "mobile" | "isp" | "datacenter" | "vpn_proxy"
+  isHomeBroadband: ipInfo.isHomeBroadband,
+  isNative: ipInfo.isNative,
+  risk: ipInfo.risk
 });
+
+// 2. 检测代理并验证 OpenAI / Claude / Gemini 解锁
+const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
+const res = await checkProxy(spec, {
+  deep: true,
+  checkRotation: true,
+  aiServices: ["openai", "claude", "gemini"],
+  timeoutMs: 8000
+});
+console.log({ ok: res.ok, ip: res.ip, label: res.label, ai: res.ai, rotation: res.rotation });
+
+// 3. 单独检测直连 AI 平台可达性
+const aiStatus = await checkAiAccess({ services: ["openai", "claude", "gemini", "cursor"] });
+console.log(aiStatus);
 ```
 
 ---
 
-## 核心能力
+## 常用子命令与参数
 
-- **零第三方依赖** — 仅依赖 Node.js `>= 20` 内置模块（`node:net`、`node:tls`、`node:dns`），一行 `npx` 秒级启动。
-- **双协议完整握手** — 原生实现 SOCKS5（RFC 1928 + RFC 1929 账密认证）与 HTTP `CONNECT`（Basic 认证），不依赖系统全局代理环境。
-- **灵活输入与 STDIN 管道** — 支持 `socks5://`、`socks5h://`、`http://`、批量 `host:port:user:pass`、文件（`-f`）及标准输入（`-f -` 或管道）。
-- **ISP / 机房识别与延迟分位** — 输出 `IP TYPE`（`ISP` / `Hosting`）与整体 `min / p50 / p95` 延迟统计。
-- **可用节点筛选与安全脱敏** — `--sort latency`、`--retries` 与 `--export-ok` 一条龙清洗节点，同时确保终端和 JSON 绝不泄露明文密码。
-- **直连基线与纯隧道模式** — `--direct` 同屏对照本机 DNS 与直连出口 IP；`--target host:port` 离线仅测原始隧道握手，不请求任何外部 IP 接口。
+### 子命令
 
----
+- `proxy-check ip <ip1> [ip2 ...]` — 直接查询一个或多个 IPv4/IPv6 的住宅/家宽/移动/机房分类、原生归属与风险评分
+- `proxy-check ai [services]` — 检测直连或配合 `-p/-f` 检测代理对主流 AI 平台的解锁情况（支持 `all` 或逗号分隔）
+- `proxy-check mcp` — 启动零依赖 stdio MCP Server
 
-## 常用参数
+### 核心参数
 
-- `-p, --proxy <spec>` — 代理地址，可重复传入多条
-- `-f, --file <path>` — 从文本文件读取代理列表，传入 `-` 时从 STDIN 读取（自动忽略空行与 `#` 注释）
-- `-t, --type <proto>` — `host:port[:user:pass]` 格式默认协议，`socks5` 或 `http`（默认 `socks5`）
-- `--target <host:port>` — 仅测原始隧道可达性，跳过外部 IP/ASN 查询
-- `--endpoint <url>` — 自定义出口 IP / ASN 查询接口（默认 `https://ipwho.is/`）
-- `--direct` — 附带本机直连与本地 DNS 解析对照（默认关闭）
-- `--sort <mode>` — 结果排序方式：`latency`（延迟升序）或 `status`（成功优先），若开启 `--direct` 则直连行保持首行
-- `--retries <n>` — 失败自动重试次数，范围 `0`–`3`（默认 `0`）
-- `--export-ok <path>` — 仅将检测通过的代理写入指定文件（每行一条规范化地址）
-- `--timeout <ms>` — 单个代理超时毫秒数（默认 `8000`）
-- `-c, --concurrency <n>` — 最大并发检测数，范围 `1`–`100`（默认 `5`）
-- `--json` — 输出结构化 JSON（`summary` 内含 `latency: { minMs, p50Ms, p95Ms }`）
-- `--no-color` — 关闭终端 ANSI 彩色输出（管道下自动关闭）
+- `-p, --proxy <spec>` — 代理地址（支持 `socks5://`、`socks5h://`、`socks4://`、`socks4a://`、`http://`、`https://`、`user:pass@host:port`、`host:port:user:pass`），可重复传入
+- `-f, --file <path>` — 从文件读取代理列表，传入 `-` 时从 STDIN 读取（自动忽略空行与 `#` 注释）
+- `-t, --type <proto>` — 裸格式默认协议：`socks5`、`socks4`、`socks4a`、`http`、`https`（默认 `socks5`）
+- `--ip <addr>` / `--ip-file <path>` — 检测指定 IP 或 IP 列表文件
+- `--provider <name>` — IP 情报源：`auto`（自动容灾 `ipquery -> ipwho -> ip-api`）、`ipquery`、`ipwho`、`ip-api`、`ipapi`（支持 `IPAPI_IS_KEY`）、`ipinfo`（支持 `IPINFO_TOKEN`）
+- `--endpoint <url>` — 自定义出口 IP/ASN JSON 接口（关闭自动多源容灾）
+- `--deep` — 开启 rDNS（PTR）与 RIPEstat RIR 原生 IP 核验
+- `--ai [services]` — 检测 AI 平台解锁（默认 `openai,claude,gemini,grok,cursor`，或传 `all` / 指定列表）
+- `--probe-url <url>` — 追加自定义 HTTP/HTTPS 探测地址（可重复）
+- `--check-rotation` — 通过代理二次探测以区分静态 IP（`static`）与动态轮换 IP（`rotating`）
+- `--direct` — 附带本机直连基线对照，并自动检测代理是否泄漏本机直连 IP
+- `--target <host:port>` — 仅测原始隧道握手，不请求外部 IP 接口
 
-<details>
-<summary>点击查看终端输出示例与批量文件格式（v0.2.3）</summary>
+### 筛选、排序与导出
 
-`proxies.txt` 示例：
-
-```text
-# 支持混写标准 URL 与 host:port:user:pass
-socks5://alice:secret@198.51.100.10:1080
-http://alice:secret@198.51.100.11:8080
-203.0.113.45:1080:nodex:pass123
-```
-
-终端输出示例：
-
-```text
-STATUS  PROXY                                   LATENCY  EXIT IP         COUNTRY  IP TYPE  DETAIL
-------  --------------------------------------  -------  --------------  -------  -------  ---------------
-OK      socks5://alice:***@198.51.100.10:1080   148ms    198.51.100.10   US       ISP      handshake 42ms
-OK      http://alice:***@198.51.100.11:8080     186ms    198.51.100.11   US       ISP      handshake 51ms
-OK      socks5://nodex:***@203.0.113.45:1080    312ms    203.0.113.45    DE       Hosting  handshake 94ms
-FAIL    socks5://bob:***@203.0.113.99:1080      -        -               -        -        SOCKS5 authentication failed
-
-Summary: 3 passed, 1 failed (4 total)
-Latency: min 148ms | p50 186ms | p95 312ms
-Exported 3 healthy proxies -> ok.txt
-```
-
-</details>
+- `--only-residential` — 仅保留住宅 IP（含家宽与移动蜂窝）
+- `--only-home` / `--only-broadband` — 仅保留家庭宽带（`isHomeBroadband === true`）
+- `--only-native` — 仅保留原生 IP（RIR 注册国家与出口地理国家一致，自动开启 `--deep`）
+- `--clean-only` — 仅保留低风险纯净 IP（风险分 <= 30 且非 Proxy/VPN/Tor/Abuser）
+- `--ip-type <list>` — 按分类筛选（如 `residential,mobile,isp,datacenter,vpn_proxy`）
+- `--max-risk <0..100>` — 最大允许风险分阈值
+- `--country <codes>` — 按 ISO 国家代码筛选（如 `US,JP,SG`）
+- `--max-latency <ms>` — 最大允许总延迟（毫秒）
+- `--require-ai <list>` — 仅保留指定 AI 平台全部解锁通过的代理
+- `--sort <mode>` — 排序方式：`latency`（延迟升序）、`risk`（风险分升序）或 `status`
+- `--export-ok <path>` / `--export-format <fmt>` — 导出健康且符合筛选条件的节点，支持 `url`、`hostport`、`json`、`csv`
+- `--json` / `--jsonl` — 输出完整 JSON 或逐行 JSONL
+- `--retries <n>` / `--timeout <ms>` / `-c, --concurrency <n>` / `--no-color`
 
 ---
 

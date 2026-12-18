@@ -1,4 +1,6 @@
+import dns from "node:dns/promises";
 import net from "node:net";
+import tls from "node:tls";
 
 const SOCKS5_ERRORS = new Map([
   [0x01, "General SOCKS server failure (0x01)"],
@@ -311,21 +313,58 @@ export async function connectSocks5({
   }
 }
 
+const SOCKS4_ERRORS = new Map([
+  [0x5b, "SOCKS4 request rejected or failed (0x5b)"],
+  [0x5c, "SOCKS4 request failed: client is not running identd (0x5c)"],
+  [0x5d, "SOCKS4 request failed: identd user ID mismatch (0x5d)"]
+]);
+
 /**
- * Establish a tunnel via an HTTP CONNECT proxy.
+ * Open a TLS socket to an HTTPS proxy server with strict timeout handling.
  */
-export async function connectHttpProxy({
-  host,
-  port,
-  username = "",
-  password = "",
-  targetHost,
-  targetPort,
-  timeoutMs = 8000
-}) {
+function connectTls(host, port, timeoutMs, tlsOptions = {}) {
   const startedAt = Date.now();
-  const deadlineAt = startedAt + timeoutMs;
-  const { socket, tcpMs } = await connectTcp(host, port, timeoutMs);
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({
+      host,
+      port,
+      servername: net.isIP(host) ? undefined : host,
+      minVersion: "TLSv1.2",
+      ...tlsOptions
+    });
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      reject(new Error(`TLS connection to proxy ${host}:${port} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    socket.once("secureConnect", () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ socket, tcpMs: Date.now() - startedAt });
+    });
+
+    socket.once("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      reject(err);
+    });
+  });
+}
+
+/**
+ * Perform an HTTP CONNECT tunnel handshake over an already-connected TCP or TLS socket.
+ */
+async function negotiateHttpConnect(
+  socket,
+  { username = "", password = "", targetHost, targetPort, deadlineAt, tcpMs, startedAt }
+) {
   const reader = createSocketReader(socket, deadlineAt);
 
   try {
@@ -371,9 +410,140 @@ export async function connectHttpProxy({
 }
 
 /**
+ * Establish a tunnel via a SOCKS4 or SOCKS4a proxy.
+ */
+export async function connectSocks4({
+  host,
+  port,
+  username = "",
+  targetHost,
+  targetPort,
+  timeoutMs = 8000,
+  socks4a = false
+}) {
+  const startedAt = Date.now();
+  const deadlineAt = startedAt + timeoutMs;
+
+  const ipVersion = net.isIP(targetHost);
+  if (ipVersion === 6) {
+    throw new Error("SOCKS4/SOCKS4a does not support IPv6 target addresses");
+  }
+
+  let ipv4Target = ipVersion === 4 ? targetHost : null;
+  if (!ipv4Target && !socks4a) {
+    const resolved = await dns.lookup(targetHost, { family: 4 });
+    ipv4Target = resolved.address;
+  }
+
+  const remaining = Math.max(1, deadlineAt - Date.now());
+  const { socket, tcpMs } = await connectTcp(host, port, remaining);
+  const reader = createSocketReader(socket, deadlineAt);
+
+  try {
+    const portBuf = Buffer.alloc(2);
+    portBuf.writeUInt16BE(targetPort, 0);
+    const userBuf = Buffer.from(username || "", "utf8");
+
+    let packet;
+    if (ipv4Target) {
+      const octets = ipv4Target.split(".").map(Number);
+      packet = Buffer.concat([
+        Buffer.from([0x04, 0x01]),
+        portBuf,
+        Buffer.from(octets),
+        userBuf,
+        Buffer.from([0x00])
+      ]);
+    } else {
+      const hostBuf = Buffer.from(targetHost, "utf8");
+      packet = Buffer.concat([
+        Buffer.from([0x04, 0x01]),
+        portBuf,
+        Buffer.from([0x00, 0x00, 0x00, 0x01]),
+        userBuf,
+        Buffer.from([0x00]),
+        hostBuf,
+        Buffer.from([0x00])
+      ]);
+    }
+
+    socket.write(packet);
+    const reply = await reader.readExact(8);
+    if (reply[0] !== 0x00) {
+      throw new Error(`Unexpected SOCKS4 reply version 0x${reply[0].toString(16)}`);
+    }
+    if (reply[1] !== 0x5a) {
+      throw new Error(
+        SOCKS4_ERRORS.get(reply[1]) || `SOCKS4 CONNECT failed (status 0x${reply[1].toString(16)})`
+      );
+    }
+
+    reader.detach();
+    return { socket, tcpMs, handshakeMs: Date.now() - startedAt };
+  } catch (err) {
+    reader.detach();
+    socket.destroy();
+    throw err;
+  }
+}
+
+/**
+ * Establish a tunnel via an HTTP CONNECT proxy.
+ */
+export async function connectHttpProxy({
+  host,
+  port,
+  username = "",
+  password = "",
+  targetHost,
+  targetPort,
+  timeoutMs = 8000
+}) {
+  const startedAt = Date.now();
+  const deadlineAt = startedAt + timeoutMs;
+  const { socket, tcpMs } = await connectTcp(host, port, timeoutMs);
+  return negotiateHttpConnect(socket, {
+    username,
+    password,
+    targetHost,
+    targetPort,
+    deadlineAt,
+    tcpMs,
+    startedAt
+  });
+}
+
+/**
+ * Establish a tunnel via an HTTPS (TLS-wrapped) CONNECT proxy.
+ */
+export async function connectHttpsProxy({
+  host,
+  port,
+  username = "",
+  password = "",
+  targetHost,
+  targetPort,
+  timeoutMs = 8000,
+  tlsOptions = {}
+}) {
+  const startedAt = Date.now();
+  const deadlineAt = startedAt + timeoutMs;
+  const { socket, tcpMs } = await connectTls(host, port, timeoutMs, tlsOptions);
+  return negotiateHttpConnect(socket, {
+    username,
+    password,
+    targetHost,
+    targetPort,
+    deadlineAt,
+    tcpMs,
+    startedAt
+  });
+}
+
+/**
  * Dispatch tunnel establishment according to the parsed proxy protocol.
  */
-export async function connectViaProxy(proxySpec, targetHost, targetPort, timeoutMs = 8000) {
+export async function connectViaProxy(proxySpec, targetHost, targetPort, timeoutMs = 8000, options = {}) {
   const params = {
     host: proxySpec.host,
     port: proxySpec.port,
@@ -387,8 +557,17 @@ export async function connectViaProxy(proxySpec, targetHost, targetPort, timeout
   if (proxySpec.protocol === "socks5") {
     return connectSocks5(params);
   }
+  if (proxySpec.protocol === "socks4") {
+    return connectSocks4({ ...params, socks4a: false });
+  }
+  if (proxySpec.protocol === "socks4a") {
+    return connectSocks4({ ...params, socks4a: true });
+  }
   if (proxySpec.protocol === "http") {
     return connectHttpProxy(params);
+  }
+  if (proxySpec.protocol === "https") {
+    return connectHttpsProxy({ ...params, tlsOptions: options.tlsOptions || {} });
   }
   throw new Error(`Unsupported proxy protocol "${proxySpec.protocol}"`);
 }

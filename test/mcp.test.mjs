@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createMcpHandler, MCP_TOOLS } from "../src/index.mjs";
+
+const CLI_BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/proxy-check.mjs");
+
+describe("MCP server JSON-RPC 2.0 handler", () => {
+  it("handles initialize, ping, notifications, tools/list, and unknown methods", async () => {
+    const handle = createMcpHandler();
+
+    const initRes = await handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    assert.equal(initRes.id, 1);
+    assert.equal(initRes.result.serverInfo.name, "proxy-check-cli");
+    assert.ok(initRes.result.capabilities.tools);
+
+    const notifRes = await handle({ jsonrpc: "2.0", method: "notifications/initialized" });
+    assert.equal(notifRes, null);
+
+    const pingRes = await handle({ jsonrpc: "2.0", id: 2, method: "ping" });
+    assert.deepEqual(pingRes.result, {});
+
+    const listRes = await handle({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+    assert.equal(listRes.result.tools.length, MCP_TOOLS.length);
+    assert.deepEqual(
+      listRes.result.tools.map((t) => t.name),
+      ["check_ip", "check_proxy", "check_ai_access", "filter_proxies"]
+    );
+
+    const unknownRes = await handle({ jsonrpc: "2.0", id: 4, method: "unknown/method" });
+    assert.equal(unknownRes.error.code, -32601);
+  });
+
+  it("dispatches all 4 MCP tools cleanly and masks passwords", async () => {
+    const handle = createMcpHandler({
+      toolDeps: {
+        checkIp: async (ip) => ({
+          mode: "ip",
+          ip,
+          ok: true,
+          ipCategory: "residential",
+          isHomeBroadband: true,
+          isNative: true,
+          risk: { score: 0, level: "low" }
+        }),
+        checkProxy: async (spec) => ({
+          mode: "endpoint",
+          proxy: `${spec.protocol}://${spec.username}:***@${spec.host}:${spec.port}`,
+          ok: true,
+          ip: "73.15.1.1",
+          country: "US",
+          ipCategory: spec.host === "home.example" ? "residential" : "datacenter",
+          isResidential: spec.host === "home.example",
+          isHomeBroadband: spec.host === "home.example",
+          isNative: true,
+          risk: { score: spec.host === "home.example" ? 5 : 40, level: "low" },
+          totalMs: 120,
+          ai: { ok: true, passed: 1, total: 1, services: [{ service: "openai", ok: true }] }
+        }),
+        checkAiAccess: async () => ({
+          ok: true,
+          passed: 2,
+          total: 2,
+          failedServices: [],
+          services: [
+            { service: "openai", ok: true, status: "ok" },
+            { service: "claude", ok: true, status: "ok" }
+          ]
+        })
+      }
+    });
+
+    const ipCall = await handle({
+      jsonrpc: "2.0",
+      id: 10,
+      method: "tools/call",
+      params: { name: "check_ip", arguments: { ips: ["73.15.1.1"] } }
+    });
+    assert.equal(ipCall.result.isError, false);
+    const ipPayload = JSON.parse(ipCall.result.content[0].text);
+    assert.equal(ipPayload.summary.passed, 1);
+    assert.equal(ipPayload.results[0].isHomeBroadband, true);
+
+    const proxyCall = await handle({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "tools/call",
+      params: {
+        name: "check_proxy",
+        arguments: { proxies: ["socks5://alice:topsecret@home.example:1080"] }
+      }
+    });
+    assert.equal(proxyCall.result.content[0].text.includes("topsecret"), false);
+
+    const aiCall = await handle({
+      jsonrpc: "2.0",
+      id: 12,
+      method: "tools/call",
+      params: { name: "check_ai_access", arguments: { services: ["openai", "claude"] } }
+    });
+    assert.equal(JSON.parse(aiCall.result.content[0].text).passed, 2);
+
+    const filterCall = await handle({
+      jsonrpc: "2.0",
+      id: 13,
+      method: "tools/call",
+      params: {
+        name: "filter_proxies",
+        arguments: {
+          proxies: ["socks5://u:p@home.example:1080", "socks5://u:p@dc.example:1080"],
+          onlyHomeBroadband: true,
+          cleanOnly: true
+        }
+      }
+    });
+    const filterPayload = JSON.parse(filterCall.result.content[0].text);
+    assert.equal(filterPayload.summary.matched, 1);
+    assert.equal(filterPayload.summary.filteredOut, 1);
+  });
+
+  it("runs stdio MCP subprocess via `proxy-check mcp` without stdout pollution", async () => {
+    const output = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI_BIN_PATH, "mcp"], {
+        stdio: ["pipe", "pipe", "pipe"]
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+      child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ code, stdout, stderr }));
+
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })}\n`
+      );
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`
+      );
+      child.stdin.write(
+        `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`
+      );
+      child.stdin.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "check_ip", arguments: { ips: ["not-an-ip"] } }
+        })}\n`
+      );
+      child.stdin.end();
+    });
+
+    assert.equal(output.code, 0, output.stderr);
+    const lines = output.stdout.trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(lines.length, 3);
+    assert.equal(lines[0].id, 1);
+    assert.equal(lines[1].id, 2);
+    assert.equal(lines[1].result.tools.length, 4);
+    assert.equal(lines[2].id, 3);
+    const parsedCheckIp = JSON.parse(lines[2].result.content[0].text);
+    assert.equal(parsedCheckIp.summary.failed, 1);
+  });
+});

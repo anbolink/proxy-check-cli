@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import net from "node:net";
 
-const SUPPORTED_PROTOCOLS = new Set(["socks5", "http"]);
+const SUPPORTED_PROTOCOLS = new Set(["socks5", "socks4", "socks4a", "http", "https"]);
 
 /**
  * Validate and parse a port number string into an integer (1..65535).
@@ -19,16 +19,54 @@ function parsePort(portText) {
   return port;
 }
 
+function parseBareHostPort(targetPart, raw) {
+  let host = "";
+  let rest = "";
+
+  if (targetPart.startsWith("[")) {
+    const closeIdx = targetPart.indexOf("]");
+    if (closeIdx === -1) {
+      throw new Error(`Unclosed IPv6 bracket in "${raw}"`);
+    }
+    host = targetPart.slice(1, closeIdx);
+    if (!host || net.isIP(host) !== 6) {
+      throw new Error(`Invalid IPv6 host in "${raw}"`);
+    }
+    if (targetPart[closeIdx + 1] !== ":") {
+      throw new Error(`Missing port after IPv6 address in "${raw}"`);
+    }
+    rest = targetPart.slice(closeIdx + 2);
+  } else {
+    const firstColon = targetPart.indexOf(":");
+    if (firstColon === -1) {
+      throw new Error(`Expected host:port in "${raw}"`);
+    }
+    host = targetPart.slice(0, firstColon);
+    rest = targetPart.slice(firstColon + 1);
+  }
+
+  if (!host) {
+    throw new Error(`Missing host in "${raw}"`);
+  }
+
+  return { host, rest };
+}
+
 /**
  * Parse a proxy specification string into a normalized proxy descriptor.
  * Supports:
  *   - socks5://[user:pass@]host:port
  *   - socks5h://[user:pass@]host:port
+ *   - socks4://[user@]host:port
+ *   - socks4a://[user@]host:port
  *   - http://[user:pass@]host:port
+ *   - https://[user:pass@]host:port
+ *   - [user[:pass]@]host:port
+ *   - [user[:pass]@][ipv6]:port
  *   - host:port[:user:pass]
  *   - [ipv6]:port[:user:pass]
  * @param {string} raw
- * @param {"socks5" | "http"} [defaultProtocol="socks5"]
+ * @param {"socks5" | "socks4" | "socks4a" | "http" | "https"} [defaultProtocol="socks5"]
  */
 export function parseProxySpec(raw, defaultProtocol = "socks5") {
   if (typeof raw !== "string") {
@@ -39,9 +77,12 @@ export function parseProxySpec(raw, defaultProtocol = "socks5") {
     throw new Error("Proxy specification cannot be empty");
   }
 
-  const normalizedDefault = defaultProtocol.toLowerCase();
+  const normalizedDefaultRaw = defaultProtocol.toLowerCase();
+  const normalizedDefault = normalizedDefaultRaw === "socks5h" ? "socks5" : normalizedDefaultRaw;
   if (!SUPPORTED_PROTOCOLS.has(normalizedDefault)) {
-    throw new Error(`Unsupported default protocol "${defaultProtocol}" (expected socks5 or http)`);
+    throw new Error(
+      `Unsupported default protocol "${defaultProtocol}" (expected socks5, socks4, socks4a, http, or https)`
+    );
   }
 
   if (trimmed.includes("://")) {
@@ -55,7 +96,9 @@ export function parseProxySpec(raw, defaultProtocol = "socks5") {
     const rawScheme = url.protocol.replace(/:$/, "").toLowerCase();
     const protocol = rawScheme === "socks5h" ? "socks5" : rawScheme;
     if (!SUPPORTED_PROTOCOLS.has(protocol)) {
-      throw new Error(`Unsupported proxy scheme "${rawScheme}://" (expected socks5://, socks5h://, or http://)`);
+      throw new Error(
+        `Unsupported proxy scheme "${rawScheme}://" (expected socks5://, socks5h://, socks4://, socks4a://, http://, or https://)`
+      );
     }
 
     const host = url.hostname.replace(/^\[|\]$/g, "");
@@ -75,35 +118,31 @@ export function parseProxySpec(raw, defaultProtocol = "socks5") {
     };
   }
 
-  let host = "";
-  let rest = "";
-
-  if (trimmed.startsWith("[")) {
-    const closeIdx = trimmed.indexOf("]");
-    if (closeIdx === -1) {
-      throw new Error(`Unclosed IPv6 bracket in "${trimmed}"`);
+  if (trimmed.includes("@")) {
+    const atIdx = trimmed.lastIndexOf("@");
+    const authPart = trimmed.slice(0, atIdx);
+    const targetPart = trimmed.slice(atIdx + 1);
+    if (!authPart) {
+      throw new Error(`Missing credentials before '@' in "${trimmed}"`);
     }
-    host = trimmed.slice(1, closeIdx);
-    if (!host || net.isIP(host) !== 6) {
-      throw new Error(`Invalid IPv6 host in "${trimmed}"`);
+    const { host, rest } = parseBareHostPort(targetPart, trimmed);
+    const port = parsePort(rest);
+    const colonIdx = authPart.indexOf(":");
+    const username = colonIdx === -1 ? authPart : authPart.slice(0, colonIdx);
+    const password = colonIdx === -1 ? "" : authPart.slice(colonIdx + 1);
+    if (!username) {
+      throw new Error(`Empty username in "${trimmed}"`);
     }
-    if (trimmed[closeIdx + 1] !== ":") {
-      throw new Error(`Missing port after IPv6 address in "${trimmed}"`);
-    }
-    rest = trimmed.slice(closeIdx + 2);
-  } else {
-    const firstColon = trimmed.indexOf(":");
-    if (firstColon === -1) {
-      throw new Error(`Expected host:port in "${trimmed}"`);
-    }
-    host = trimmed.slice(0, firstColon);
-    rest = trimmed.slice(firstColon + 1);
+    return {
+      protocol: normalizedDefault,
+      host,
+      port,
+      username,
+      password
+    };
   }
 
-  if (!host) {
-    throw new Error(`Missing host in "${trimmed}"`);
-  }
-
+  const { host, rest } = parseBareHostPort(trimmed, trimmed);
   const parts = rest.split(":");
   const port = parsePort(parts[0]);
 
@@ -190,4 +229,61 @@ export function maskProxy(spec) {
     ? `${encodeURIComponent(spec.username || "")}${spec.password ? ":***" : ""}@`
     : "";
   return `${spec.protocol}://${auth}${hostDisplay}:${spec.port}`;
+}
+
+/**
+ * Format a proxy descriptor for export as canonical URL or bare host:port[:user:pass].
+ * @param {{ protocol: string, host: string, port: number, username?: string, password?: string }} spec
+ * @param {"url" | "hostport"} [format="url"]
+ * @returns {string}
+ */
+export function formatProxyExport(spec, format = "url") {
+  if (format === "hostport") {
+    const hostDisplay = net.isIP(spec.host) === 6 ? `[${spec.host}]` : spec.host;
+    if (spec.username || spec.password) {
+      return `${hostDisplay}:${spec.port}:${spec.username || ""}:${spec.password || ""}`;
+    }
+    return `${hostDisplay}:${spec.port}`;
+  }
+  return formatProxyUrl(spec);
+}
+
+/**
+ * Parse IP addresses from newline/comma/whitespace-delimited text, ignoring `#` comments.
+ * @param {string} content
+ * @param {string} [sourceLabel="input"]
+ * @returns {string[]}
+ */
+export function parseIpListText(content, sourceLabel = "input") {
+  const lines = String(content || "").split(/\r?\n/);
+  const ips = [];
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i].trim();
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
+    const tokens = line.split(/[\s,]+/).filter(Boolean);
+    for (const token of tokens) {
+      if (token.startsWith("#")) {
+        break;
+      }
+      if (net.isIP(token) === 0) {
+        throw new Error(`${sourceLabel}:${i + 1}: Invalid IP address "${token}"`);
+      }
+      ips.push(token);
+    }
+  }
+
+  return ips;
+}
+
+/**
+ * Load IP addresses from a text file, ignoring empty lines and `#` comments.
+ * @param {string} filePath
+ * @returns {Promise<string[]>}
+ */
+export async function loadIpFile(filePath) {
+  const content = await fs.readFile(filePath, "utf8");
+  return parseIpListText(content, filePath);
 }
