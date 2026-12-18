@@ -19,7 +19,7 @@
 </p>
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif" alt="proxy-check-cli interactive batch check and export demo" width="900" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=2" alt="proxy-check-cli interactive batch check and export demo" width="900" />
 </p>
 
 </div>
@@ -29,7 +29,7 @@
 ## Why `proxy-check-cli` Outperforms Mainstream Checkers
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png" alt="proxy-check-cli vs curl, Python scripts, and online proxy checkers" width="900" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=2" alt="proxy-check-cli vs curl, Python scripts, and online proxy checkers" width="900" />
 </p>
 
 - **100% local credential verification + `***` redaction** — Credentials never leave your machine to third-party web checkers; console tables and JSON outputs always mask passwords as `***`.
@@ -96,7 +96,7 @@ proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
 - `--no-color` — Disable ANSI color output (auto-disabled in pipes / `NO_COLOR`)
 
 <details>
-<summary>View example terminal output & batch file format (v0.2.0)</summary>
+<summary>View example terminal output & batch file format (v0.2.1)</summary>
 
 Example `proxies.txt`:
 
@@ -132,7 +132,7 @@ Powered by **[AnBoLink (AnboVPN)](https://www.anbolink.com)** — free zero-logi
 
 <p align="center">
   <a href="https://www.anbolink.com/tools/socks5-proxy-test">
-    <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/web-checker.png" alt="AnBoLink free browser SOCKS5 proxy batch checker" width="900" />
+    <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/web-checker.png?v=2" alt="AnBoLink free browser SOCKS5 proxy batch checker" width="900" />
   </a>
 </p>
 

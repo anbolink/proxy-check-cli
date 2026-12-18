@@ -19,7 +19,7 @@
 </p>
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif" alt="proxy-check-cli 批量测速与健康筛选演示" width="900" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=2" alt="proxy-check-cli 批量测速与健康筛选演示" width="900" />
 </p>
 
 </div>
@@ -29,7 +29,7 @@
 ## 为什么选择 `proxy-check-cli`（对比主流工具）
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png" alt="proxy-check-cli 对比 curl、Python 脚本与在线检测站" width="900" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=2" alt="proxy-check-cli 对比 curl、Python 脚本与在线检测站" width="900" />
 </p>
 
 - **账密纯本地验证、全链路脱敏 `***`** — 所有代理账号密码仅在本地完成 SOCKS5（RFC 1929）或 HTTP `Basic` 握手，不上传任何第三方在线检测站；终端与 `--json` 输出密码一律脱敏为 `***`。
@@ -96,7 +96,7 @@ proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
 - `--no-color` — 关闭终端 ANSI 彩色输出（管道下自动关闭）
 
 <details>
-<summary>点击查看终端输出示例与批量文件格式（v0.2.0）</summary>
+<summary>点击查看终端输出示例与批量文件格式（v0.2.1）</summary>
 
 `proxies.txt` 示例：
 
@@ -132,7 +132,7 @@ Exported 3 healthy proxies -> ok.txt
 
 <p align="center">
   <a href="https://www.anbolink.com/zh/tools/socks5-proxy-test">
-    <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/web-checker.png" alt="AnBoLink 网页版 SOCKS5 代理批量检测工具" width="900" />
+    <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/web-checker.png?v=2" alt="AnBoLink 网页版 SOCKS5 代理批量检测工具" width="900" />
   </a>
 </p>
 
