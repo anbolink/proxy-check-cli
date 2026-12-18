@@ -20,13 +20,13 @@
 无需克隆仓库，直接通过 `npx` 运行：
 
 ```bash
-npx @anbolink/proxy-check-cli --proxy socks5://user:pass@198.51.100.10:1080
+npx @anbowork/proxy-check-cli --proxy socks5://user:pass@198.51.100.10:1080
 ```
 
 或全局安装：
 
 ```bash
-npm install -g @anbolink/proxy-check-cli
+npm install -g @anbowork/proxy-check-cli
 proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
 ```
 
