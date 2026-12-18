@@ -1,23 +1,36 @@
 # proxy-check-cli
 
-[English](./README.md) · [简体中文](./README.zh.md)
+[简体中文](./README.md) · [English](./README.en.md)
 
-Zero-dependency Node.js CLI to verify **HTTP CONNECT** and **SOCKS5** (`socks5://` / `socks5h://`) proxies, measure TCP and handshake latency, and inspect exit IP, country, and ASN metadata.
+零外部依赖的 Node.js 命令行工具，用于检测 **HTTP CONNECT** 和 **SOCKS5**（`socks5://` / `socks5h://`）代理连通性、测量握手耗时，并核对出口 IP、国家地区与 ASN 归属信息。
 
-Built for quick terminal troubleshooting before configuring fingerprint browsers, API clients, or server scripts.
+适合在配置指纹浏览器、自动化脚本或本地服务之前，先在终端快速排查代理账号与协议是否正常。
 
-## Features
+## 特性
 
-- **Zero external dependencies** — runs on standard Node.js `>= 20` (`node:net`, `node:tls`, `node:dns`).
-- **Dual protocol support** — SOCKS5 (RFC 1928 + RFC 1929 username/password auth) and HTTP `CONNECT` (`Basic` auth).
-- **Flexible input formats** — supports URL format (`socks5://user:pass@host:port`, `http://...`) and batch `host:port:user:pass` lists.
-- **Credential-safe output** — passwords are always masked (`***`) in console tables and JSON output.
-- **Direct baseline comparison** — optional `--direct` mode prints local DNS resolution and direct exit IP alongside proxied results.
-- **Offline target probing** — optional `--target host:port` tests raw tunnel connectivity without calling any third-party IP API.
+- **零第三方依赖**：仅使用 Node.js `>= 20` 内置模块（`node:net`、`node:tls`、`node:dns`）。
+- **双协议完整握手**：支持 SOCKS5（RFC 1928 + RFC 1929 用户名密码认证）与 HTTP `CONNECT`（Basic 认证）。
+- **兼容常见代理格式**：支持标准 URL（`socks5://user:pass@host:port`、`http://...`）及批量 `host:port:user:pass`。
+- **密码自动脱敏**：终端表格和 JSON 输出中一律隐藏明文密码（显示为 `***`）。
+- **支持直连对照**：加 `--direct` 可同时输出本机 DNS 解析和直连出口 IP，方便排查分流或 DNS 泄漏。
+- **纯连通模式**：通过 `--target host:port` 仅测试隧道握手与目标端口连通性，不依赖任何第三方 IP 查询接口。
 
-## Quick Start
+## 快速开始
 
-Run directly without installing globally, or clone and link locally:
+无需克隆仓库，直接通过 `npx` 运行：
+
+```bash
+npx @anbolink/proxy-check-cli --proxy socks5://user:pass@198.51.100.10:1080
+```
+
+或全局安装：
+
+```bash
+npm install -g @anbolink/proxy-check-cli
+proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
+```
+
+也可以从源码目录运行：
 
 ```bash
 git clone https://github.com/anbolink/proxy-check-cli.git
@@ -25,81 +38,68 @@ cd proxy-check-cli
 node ./bin/proxy-check.mjs --proxy socks5://user:pass@198.51.100.10:1080
 ```
 
-Or install from the repository directory:
+如需全局命令：
 
 ```bash
 npm install -g .
 proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
 ```
 
-### Batch check from a file
+### 从文件批量检测
 
-Create `proxies.txt`:
+准备 `proxies.txt`（空行和 `#` 注释自动跳过）：
 
 ```text
-# Lines starting with # are ignored
+# 支持混写 URL 与 host:port:user:pass
 socks5://alice:secret@198.51.100.10:1080
 http://alice:secret@198.51.100.10:8080
 203.0.113.20:1080:bob:pass123
 ```
 
-Run:
+运行检测：
 
 ```bash
 node ./bin/proxy-check.mjs --file proxies.txt --type socks5 --concurrency 5
 ```
 
-### Example output
+## 常用参数
 
-```text
-STATUS  PROXY                                     LATENCY  EXIT IP        COUNTRY  ASN / ISP              DETAIL
-------  ----------------------------------------  -------  -------------  -------  ---------------------  ---------------
-OK      socks5://alice:***@198.51.100.10:1080     412ms    198.51.100.10  US       AS7922 Comcast Cable   handshake 118ms
-OK      http://alice:***@198.51.100.10:8080       438ms    198.51.100.10  US       AS7922 Comcast Cable   handshake 124ms
-FAIL    socks5://bob:***@203.0.113.20:1080        109ms    -              -        -                      SOCKS5 authentication failed
-
-Summary: 2 passed, 1 failed (3 total)
-```
-
-## CLI Options
-
-| Option | Description | Default |
+| 参数 | 说明 | 默认值 |
 |---|---|---|
-| `-p, --proxy <spec>` | Proxy specification (repeatable) | — |
-| `-f, --file <path>` | Read proxy specifications from a text file | — |
-| `-t, --type <proto>` | Default protocol for `host:port[:user:pass]` (`socks5` \| `http`) | `socks5` |
-| `--target <host:port>` | Test raw tunnel reachability only (skip external JSON lookup) | — |
-| `--endpoint <url>` | Custom IP/ASN JSON endpoint | `https://ipwho.is/` |
-| `--direct` | Include a direct (non-proxied) baseline & local DNS lookup | `false` |
-| `--timeout <ms>` | Per-proxy timeout in milliseconds | `8000` |
-| `-c, --concurrency <n>` | Maximum concurrent checks (`1`–`100`) | `5` |
-| `--json` | Emit structured JSON output for scripts | `false` |
+| `-p, --proxy <spec>` | 代理地址（可重复传入多个） | — |
+| `-f, --file <path>` | 从文件批量读取代理列表 | — |
+| `-t, --type <proto>` | `host:port[:user:pass]` 格式的默认协议（`socks5` \| `http`） | `socks5` |
+| `--target <host:port>` | 仅测原始隧道连通性，不请求外部 IP 查询接口 | — |
+| `--endpoint <url>` | 自定义出口 IP/ASN 查询接口 | `https://ipwho.is/` |
+| `--direct` | 额外执行一次本机直连与本地 DNS 对照 | `false` |
+| `--timeout <ms>` | 单个代理超时时间（毫秒） | `8000` |
+| `-c, --concurrency <n>` | 最大并发检测数（`1`–`100`） | `5` |
+| `--json` | 输出 JSON 供脚本解析 | `false` |
 
-## Browser-Based Companion Tools
+## 配套浏览器在线检测工具
 
-Prefer checking from a browser or verifying WebRTC / DNS behavior visually? Use the free online diagnostics at [anbolink.com/tools](https://www.anbolink.com/tools):
+如果更习惯在浏览器里直观查看，或需要检测 WebRTC 与 DNS 泄漏，可配合使用 [anbolink.com/zh/tools](https://www.anbolink.com/zh/tools) 上的免费工具：
 
-| Browser Tool | Purpose | Link |
+| 在线工具 | 用途 | 链接 |
 |---|---|---|
-| SOCKS5 Proxy Test | Test SOCKS5 proxy reachability and exit address online | [anbolink.com/tools/socks5-proxy-test](https://www.anbolink.com/tools/socks5-proxy-test) |
-| HTTP Proxy Test | Check HTTP proxy connectivity and response headers | [anbolink.com/tools/http-proxy-test](https://www.anbolink.com/tools/http-proxy-test) |
-| DNS Leak Test | Verify DNS resolver routing vs exit IP | [anbolink.com/tools/dns-leak](https://www.anbolink.com/tools/dns-leak) |
-| WebRTC Leak Test | Check whether WebRTC exposes local or real public IP | [anbolink.com/tools/webrtc-leak](https://www.anbolink.com/tools/webrtc-leak) |
-| ASN Lookup | Inspect ASN number, organization, and IP classification | [anbolink.com/tools/asn-lookup](https://www.anbolink.com/tools/asn-lookup) |
-| Who Am I | View current public IP, headers, and connection metadata | [anbolink.com/tools/who-am-i](https://www.anbolink.com/tools/who-am-i) |
+| SOCKS5 代理检测 | 在线验证 SOCKS5 连通性与出口地址 | [anbolink.com/zh/tools/socks5-proxy-test](https://www.anbolink.com/zh/tools/socks5-proxy-test) |
+| HTTP 代理检测 | 检查 HTTP 代理可达性与响应状态 | [anbolink.com/zh/tools/http-proxy-test](https://www.anbolink.com/zh/tools/http-proxy-test) |
+| DNS 泄漏检测 | 核对 DNS 解析出口与代理出口是否一致 | [anbolink.com/zh/tools/dns-leak](https://www.anbolink.com/zh/tools/dns-leak) |
+| WebRTC 泄漏检测 | 检查浏览器 WebRTC 是否暴露真实 IP | [anbolink.com/zh/tools/webrtc-leak](https://www.anbolink.com/zh/tools/webrtc-leak) |
+| ASN 查询 | 查看 IP 所属自治系统（ASN）与运营商类型 | [anbolink.com/zh/tools/asn-lookup](https://www.anbolink.com/zh/tools/asn-lookup) |
+| Who Am I | 查看当前公网 IP 与请求头环境信息 | [anbolink.com/zh/tools/who-am-i](https://www.anbolink.com/zh/tools/who-am-i) |
 
-## Documentation
+## 文档与排错指南
 
-Full guides on protocol differences (`HTTP CONNECT` vs `SOCKS5`), diagnosing `ERR_CONNECTION_RESET`, and ASN verification:
-- [AnboVPN Engineering Docs (English)](https://anbolink.github.io/cli/getting-started)
-- [AnboVPN 技术文档（简体中文）](https://anbolink.github.io/zh/cli/getting-started)
+- [简体中文工程文档](https://anbolink.github.io/zh/cli/getting-started)
+- [English Documentation](https://anbolink.github.io/cli/getting-started)
 
-## Testing
+## 运行测试
 
 ```bash
 npm test
 ```
 
-## License
+## 开源协议
 
-[MIT](./LICENSE) © 2026 AnboVPN
+[MIT](./LICENSE) © 2026 安泊 VPN
