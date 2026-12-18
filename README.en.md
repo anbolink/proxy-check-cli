@@ -1,74 +1,61 @@
-<div align="center">
-
 # proxy-check-cli
 
-**Zero-dependency Node.js Proxy & Residential IP Intelligence CLI + MCP Server — Verify SOCKS5/SOCKS4/HTTP/HTTPS proxies, detect residential/home broadband/native IPs & risk scores, test AI platform unlocks, and filter/export clean nodes**
+One command to check if your IP is real residential broadband and whether Claude, OpenAI, or Gemini work on it. Zero dependencies.
 
-<p>
-  <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
-  <img src="https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
-</p>
+[![npm](https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A)](https://www.npmjs.com/package/@anbowork/proxy-check-cli)
+![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A)
+![Zero deps](https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A)
+![MIT](https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A)
 
-<p>
-  <a href="https://github.com/anbolink/proxy-check-cli/blob/main/README.md">简体中文</a> ·
-  <strong>English</strong> ·
-  <a href="https://www.anbolink.com/tools/proxy-check-cli">Official Web Page</a> ·
-  <a href="https://www.anbolink.com/tools/socks5-proxy-test">Web Checker</a> ·
-  <a href="https://www.anbolink.com">AnBoLink</a>
-</p>
-
-<p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=3" alt="proxy-check-cli interactive batch check and export demo" width="900" />
-</p>
-
-</div>
+[简体中文](https://github.com/anbolink/proxy-check-cli/blob/main/README.md) · **English** · [Online Tool](https://www.anbolink.com/tools/proxy-check-cli)
 
 ---
 
-## Why `proxy-check-cli` (v0.3.0)
+```bash
+npx @anbowork/proxy-check-cli
+```
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=2" alt="proxy-check-cli vs curl, Python scripts, and online proxy checkers" width="900" />
-</p>
+```text
+Current IP · Direct  [S · 100/100]
+──────────────────────────────────────────
+Grade        S · Clean Native Residential
+IP           73.15.1.1
+Location     US · Los Angeles · California
+ASN / ISP    AS7922 Comcast Cable Communications
+Category     Residential (Home Broadband)
+Origin       Native (RIR: US)
+Risk         0/100 (low)
+AI Unlock    ✓ OpenAI  ✓ Claude  ✓ Gemini  ✓ Grok  ✓ Cursor  (5/5)
+```
 
-- **Residential / Home Broadband / Mobile / Native IP & Risk Scoring** — Distinguishes **Residential (Home Broadband)**, **Mobile**, **Static ISP**, **Datacenter**, and **VPN/Tor/Proxy** exits with a `0–100` risk score. `--deep` combines rDNS (PTR) patterns and RIPEstat RIR allocations to detect **Native vs Broadcast** IPs.
-- **Mainstream AI Platform Unlock Checks** — Built-in probes for **OpenAI, Claude, Gemini, Grok/xAI, Cursor, DeepSeek, Perplexity, GitHub, HuggingFace**, plus custom `--probe-url` targets, automatically catching geo-blocks, Cloudflare challenges (`cf-mitigated`), and `429` rate limits.
-- **Multi-Protocol Handshakes & `***` Redaction** — Supports `socks5://`, `socks5h://`, `socks4://`, `socks4a://`, `http://`, `https://` (TLS CONNECT), `user:pass@host:port`, and `host:port:user:pass`. Credentials never leave your machine and are always masked as `***` in tables and JSON.
-- **Rotation Detection + Smart Filtering & Multi-Format Export** — Detect static vs rotating proxies with `--check-rotation`, filter by `--only-home`, `--only-residential`, `--only-native`, `--clean-only`, `--require-ai`, and export as `url`, `hostport`, `json`, or `csv`.
-- **Built-in Zero-Dependency MCP Server** — Run `npx -y @anbowork/proxy-check-cli mcp` inside **Claude Code, Cursor, Antigravity, or Windsurf** so AI agents can check residential IPs, proxies, and AI unlock status natively.
+> Credentials never leave your machine. Passwords are always masked as `***` in terminal and JSON output.
+
+## Common Commands
+
+| Goal | Command |
+| --- | --- |
+| Check your IP + grade + AI unlocks | `npx @anbowork/proxy-check-cli` |
+| Mask IP for screenshot sharing | `npx @anbowork/proxy-check-cli --share` |
+| Scan local Clash / v2rayN / Surge ports | `npx @anbowork/proxy-check-cli scan` |
+| Check if any IP is residential | `npx @anbowork/proxy-check-cli 73.15.1.1` |
+| Test a proxy (redacted as `***`) | `npx @anbowork/proxy-check-cli socks5://user:pass@ip:port` |
+
+Tips: add `--media` for Netflix / YouTube / Disney+ / TikTok / Spotify; `--no-ai` to skip AI checks; `--direct` to bypass env proxy variables.
+
+## AI Agent Setup
+
+```bash
+npx skills add anbolink/proxy-check-cli
+```
+
+Works with Claude Code, Cursor, Antigravity, and Windsurf. Also ships a zero-dependency MCP server (`npx -y @anbowork/proxy-check-cli mcp`) — config below.
 
 ---
 
-## Quick Start
+<details>
+<summary><strong>Advanced: Batch Filtering, MCP Config & Node.js API</strong></summary>
 
-### 1. Inspect IPs for Residential / Home Broadband / Native Origin / Risk
-
-```bash
-npx @anbowork/proxy-check-cli ip 73.15.1.1 172.58.1.1 52.95.110.1 185.220.101.1
-```
-
-### 2. Verify a Proxy + Deep Residential/Native Check + AI Unlocks + Rotation
-
-```bash
-npx @anbowork/proxy-check-cli \
-  -p "socks5://user:pass@198.51.100.10:1080" \
-  --deep --ai openai,claude,gemini,cursor --check-rotation
-```
-
-### 3. Check Direct or Proxied AI Platform Reachability
-
-```bash
-# Test all built-in AI platforms directly
-npx @anbowork/proxy-check-cli ai all
-
-# Test OpenAI / Claude / Gemini through an HTTP/HTTPS proxy
-npx @anbowork/proxy-check-cli ai openai,claude,gemini \
-  -p "http://user:pass@198.51.100.10:8080"
-```
-
-### 4. Filter Clean Native US Home Broadband Proxies & Export to CSV
+### Batch Filter & Export Proxies
 
 ```bash
 npx @anbowork/proxy-check-cli -f proxies.txt \
@@ -77,7 +64,13 @@ npx @anbowork/proxy-check-cli -f proxies.txt \
   --export-ok clean-us-home.csv --export-format csv
 ```
 
-### 5. Use as an MCP Server in Claude Code / Cursor / Antigravity / Windsurf
+Or pipe from STDIN:
+
+```bash
+cat proxies.txt | npx @anbowork/proxy-check-cli --only-residential --sort latency
+```
+
+### MCP Server Config
 
 ```json
 {
@@ -90,104 +83,59 @@ npx @anbowork/proxy-check-cli -f proxies.txt \
 }
 ```
 
-Exposed MCP tools: `check_ip`, `check_proxy`, `check_ai_access`, `filter_proxies`.
+Tools: `check_ip` (omit `ips` to inspect the current machine), `check_proxy`, `check_ai_access`, `filter_proxies`, `scan_local_proxies`.
 
----
-
-## Programmatic API (ESM)
+### Node.js API (ESM)
 
 ```js
-import {
-  parseProxySpec,
-  checkIp,
-  checkProxy,
-  checkAiAccess
-} from "@anbowork/proxy-check-cli";
+import { checkIp, checkProxy, scanLocalProxies, parseProxySpec } from "@anbowork/proxy-check-cli";
 
-const ipInfo = await checkIp("73.15.1.1", { deep: true });
-console.log({
-  category: ipInfo.ipCategory,       // "residential" | "mobile" | "isp" | "datacenter" | "vpn_proxy"
-  isHomeBroadband: ipInfo.isHomeBroadband,
-  isNative: ipInfo.isNative,
-  risk: ipInfo.risk
-});
-
-const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
-const res = await checkProxy(spec, {
-  deep: true,
-  checkRotation: true,
-  aiServices: ["openai", "claude", "gemini"],
-  timeoutMs: 8000
-});
-console.log({ ok: res.ok, ip: res.ip, label: res.label, ai: res.ai, rotation: res.rotation });
-
-const aiStatus = await checkAiAccess({ services: ["openai", "claude", "gemini", "cursor"] });
-console.log(aiStatus);
+const ip = await checkIp("73.15.1.1", { deep: true });
+const proxy = await checkProxy(parseProxySpec("socks5://user:pass@198.51.100.10:1080"), { deep: true });
+const local = await scanLocalProxies();
 ```
 
----
+</details>
 
-## Subcommands & Options
+<details>
+<summary><strong>Full CLI Options Cheat-Sheet</strong></summary>
 
-### Subcommands
+| Group | Option | Description |
+| --- | --- | --- |
+| Subcommands | `proxy-check` / `me` | Check current IP, grade, AI unlocks & dual-stack egress |
+| | `scan` | Scan local Clash / v2rayN / sing-box / Surge ports vs direct |
+| | `<ip>` / `ip <ip...>` | Inspect IPv4/IPv6 residential/native/risk status & grade |
+| | `ai [list]` | Check AI unlocks only (`all`, `chatgpt`, or comma-separated) |
+| | `media [list]` | Check streaming unlocks (Netflix, YouTube, Disney+, TikTok, Spotify) |
+| | `mcp` | Start zero-dependency stdio MCP server |
+| Share | `--share` / `--mask-ip` | Mask IPs as `a.b.*.*`; `--share` hides rDNS/local DNS and adds footer |
+| | `--no-ai` | Skip default AI probes in self-check / `scan` mode |
+| | `--media [list]` | Attach streaming unlock probes |
+| Input | `-p, --proxy <spec>` | Proxy spec (repeatable; `-p` is optional) |
+| | `-f, --file <path>` | Read proxy list from file or `-` for STDIN |
+| | `-t, --type <proto>` | Default protocol: `socks5` / `socks4` / `socks4a` / `http` / `https` |
+| Probe | `--direct` | Bypass env proxy or add a direct baseline check |
+| | `--deep` | Enable rDNS (PTR) + RIPEstat RIR native-origin check |
+| | `--ai [services]` | Test AI platforms (default: `openai,claude,gemini,grok,cursor`, or `all`) |
+| | `--probe-url <url>` | Probe a custom HTTP/HTTPS URL |
+| | `--check-rotation` | Probe twice to detect `static` vs `rotating` IPs |
+| | `--provider <name>` | `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo` |
+| | `--endpoint <url>` | Custom IP/ASN JSON endpoint |
+| | `--target <host:port>` | Raw tunnel handshake test only |
+| Filter & Export | `--only-residential` / `--only-home` | Keep only residential / home broadband IPs |
+| | `--only-native` / `--clean-only` | Keep only native IPs / low-risk IPs (`risk <= 30`) |
+| | `--ip-type <list>` / `--max-risk <n>` | Filter by category or max risk score |
+| | `--country <codes>` / `--max-latency <ms>` | Filter by country code or max latency |
+| | `--require-ai <list>` | Require listed AI services to pass |
+| | `--sort <mode>` | Sort by `latency`, `risk`, or `status` |
+| | `--export-ok <path>` / `--export-format <fmt>` | Export as `url`, `hostport`, `json`, or `csv` |
+| | `--json` / `--jsonl` | Output JSON or JSONL |
+| Other | `--retries <n>` / `--timeout <ms>` / `-c <n>` | Retries, timeout in ms, concurrency |
 
-- `proxy-check ip <ip1> [ip2 ...]` — Inspect IPv4/IPv6 addresses for residential/home broadband/datacenter classification, native origin, rDNS, and risk score
-- `proxy-check ai [services]` — Check direct or proxied reachability to AI platforms (`all` or comma-separated list)
-- `proxy-check mcp` — Start the zero-dependency stdio MCP server
-
-### Core Options
-
-- `-p, --proxy <spec>` — Proxy spec (`socks5://`, `socks5h://`, `socks4://`, `socks4a://`, `http://`, `https://`, `user:pass@host:port`, `host:port:user:pass`), repeatable
-- `-f, --file <path>` — Read proxy list from file, or `-` for STDIN (`#` comments ignored)
-- `-t, --type <proto>` — Default protocol for bare specs: `socks5`, `socks4`, `socks4a`, `http`, `https` (default: `socks5`)
-- `--ip <addr>` / `--ip-file <path>` — Inspect IP addresses directly
-- `--provider <name>` — IP intel provider: `auto` (`ipquery -> ipwho -> ip-api`), `ipquery`, `ipwho`, `ip-api`, `ipapi` (`IPAPI_IS_KEY`), `ipinfo` (`IPINFO_TOKEN`)
-- `--endpoint <url>` — Custom IP/ASN JSON endpoint (disables multi-provider fallback)
-- `--deep` — Enable rDNS (PTR) + RIPEstat RIR native-origin verification
-- `--ai [services]` — Test AI platforms (default: `openai,claude,gemini,grok,cursor`, or `all`)
-- `--probe-url <url>` — Test a custom HTTP/HTTPS URL through each proxy (repeatable)
-- `--check-rotation` — Probe twice to classify `static` vs `rotating` exit IPs
-- `--direct` — Run a direct baseline check and flag proxies leaking the direct IP
-- `--target <host:port>` — Test raw tunnel reachability only, skipping external IP lookup
-
-### Filtering, Sorting & Export
-
-- `--only-residential` — Keep only residential or mobile proxies
-- `--only-home` / `--only-broadband` — Keep only home broadband (`isHomeBroadband === true`)
-- `--only-native` — Keep only native-origin IPs (implies `--deep`)
-- `--clean-only` — Keep only low-risk clean proxies (`risk.score <= 30`, non-VPN/Tor/Abuser)
-- `--ip-type <list>` — Filter by category (`residential,mobile,isp,datacenter,vpn_proxy`)
-- `--max-risk <0..100>` — Maximum allowed risk score
-- `--country <codes>` — Filter by ISO country codes (e.g. `US,JP,SG`)
-- `--max-latency <ms>` — Maximum allowed total latency in ms
-- `--require-ai <list>` — Require all listed AI services to pass
-- `--sort <mode>` — Sort by `latency`, `risk`, or `status`
-- `--export-ok <path>` / `--export-format <fmt>` — Export matched healthy entries as `url`, `hostport`, `json`, or `csv`
-- `--json` / `--jsonl` — Output structured JSON or newline-delimited JSONL
-- `--retries <n>` / `--timeout <ms>` / `-c, --concurrency <n>` / `--no-color`
+</details>
 
 ---
 
-## Browser Companion Tools (AnBoLink — Free, No Login)
+**Free Browser Tools**: [CLI Tool Page](https://www.anbolink.com/tools/proxy-check-cli) · [SOCKS5 Checker](https://www.anbolink.com/tools/socks5-proxy-test) · [HTTP Checker](https://www.anbolink.com/tools/http-proxy-test) · [DNS Leak](https://www.anbolink.com/tools/dns-leak) · [WebRTC Leak](https://www.anbolink.com/tools/webrtc-leak) · [ASN Lookup](https://www.anbolink.com/tools/asn-lookup) · [Residential IP](https://www.anbolink.com/proxy-ip)
 
-Powered by **[AnBoLink (AnboVPN)](https://www.anbolink.com)** — free zero-login online diagnostics for proxy, DNS, and ASN checks:
-
-<p align="center">
-  <a href="https://www.anbolink.com/tools/socks5-proxy-test">
-    <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/web-checker.png?v=2" alt="AnBoLink free browser SOCKS5 proxy batch checker" width="900" />
-  </a>
-</p>
-
-- **[Official Tool Page (Command Builder & Local Validator)](https://www.anbolink.com/tools/proxy-check-cli)** — Build CLI/ESM snippets visually and verify proxy syntax offline with `***` redaction
-- **[SOCKS5 Proxy Checker](https://www.anbolink.com/tools/socks5-proxy-test)** — Test SOCKS5 proxy reachability and exit IP online
-- **[HTTP Proxy Checker](https://www.anbolink.com/tools/http-proxy-test)** — Verify HTTP proxy connectivity and response status
-- **[DNS Leak Test](https://www.anbolink.com/tools/dns-leak)** — Compare actual DNS resolvers against your proxy exit
-- **[WebRTC Leak Test](https://www.anbolink.com/tools/webrtc-leak)** — Check if WebRTC exposes local or real public IP
-- **[ASN Lookup](https://www.anbolink.com/tools/asn-lookup)** — Inspect ASN, organization, and ISP residential vs hosting type
-- **[HTTP / SOCKS5 Proxy & Dedicated IP](https://www.anbolink.com/proxy-ip)** — Dedicated ISP residential IP and standalone proxy plans
-
----
-
-<div align="center">
-  <a href="https://github.com/anbolink/proxy-check-cli/blob/main/LICENSE">MIT License</a> · Maintained for <a href="https://www.anbolink.com">AnBoLink</a>
-</div>
+[MIT License](https://github.com/anbolink/proxy-check-cli/blob/main/LICENSE) · Maintained for [AnBoLink](https://www.anbolink.com)

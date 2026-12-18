@@ -14,8 +14,19 @@ import {
   hasActiveFilters,
   sortCheckResults
 } from "./filter.mjs";
-import { checkIp, DEFAULT_ENDPOINT, SUPPORTED_PROVIDERS } from "./ip-intel.mjs";
+import {
+  checkIp,
+  DEFAULT_ENDPOINT,
+  maskIpAddress,
+  SUPPORTED_PROVIDERS
+} from "./ip-intel.mjs";
 import { startMcpServer } from "./mcp.mjs";
+import {
+  checkMediaAccess,
+  DEFAULT_MEDIA_SERVICES,
+  MEDIA_SERVICES,
+  parseMediaServicesArg
+} from "./media-check.mjs";
 import {
   loadIpFile,
   loadProxyFile,
@@ -24,6 +35,7 @@ import {
   parseProxyText
 } from "./parser.mjs";
 import { checkDirect, checkProxy } from "./probe.mjs";
+import { scanLocalProxies } from "./scanner.mjs";
 
 export { computeLatencyStats, sortCheckResults };
 
@@ -42,7 +54,7 @@ async function readStdinText() {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-function looksLikeAiServiceList(token) {
+function looksLikeServiceList(token, registry) {
   if (!token || token.startsWith("-") || token.includes("://") || token.includes("@") || token.includes(":")) {
     return false;
   }
@@ -54,7 +66,56 @@ function looksLikeAiServiceList(token) {
     return true;
   }
   const parts = lower.split(",").map((s) => s.trim()).filter(Boolean);
-  return parts.length > 0 && parts.every((p) => Object.prototype.hasOwnProperty.call(AI_SERVICES, p));
+  return parts.length > 0 && parts.every((p) => Object.prototype.hasOwnProperty.call(registry, p));
+}
+
+function looksLikeAiServiceList(token) {
+  return looksLikeServiceList(token, AI_SERVICES);
+}
+
+function looksLikeMediaServiceList(token) {
+  return looksLikeServiceList(token, MEDIA_SERVICES);
+}
+
+function isLoopbackEndpoint(endpoint) {
+  if (!endpoint) return false;
+  try {
+    const host = new URL(endpoint).hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+function formatProbeToken(item, { color = false } = {}) {
+  const name = item.label || item.service;
+  if (item.ok) {
+    if (item.status === "originals_only") {
+      return `${paint(color, "33", "!")} ${name}(orig)`;
+    }
+    return `${paint(color, "32", "✓")} ${name}`;
+  }
+  let tag = "err";
+  if (item.status === "geo_blocked") tag = "geo";
+  else if (item.status === "cf_challenge") tag = "cf";
+  else if (item.status === "rate_limited") tag = "429";
+  else if (item.status === "blocked") tag = "403";
+  const sym = item.status === "cf_challenge" ? paint(color, "33", "!") : paint(color, "31", "✗");
+  return `${sym} ${name}(${tag})`;
+}
+
+function formatInlineProbes(result, { color = false } = {}) {
+  if (!result || !result.services?.length) return "-";
+  const tokens = result.services.map((s) => formatProbeToken(s, { color }));
+  const count = `(${result.passed}/${result.total})`;
+  return `${tokens.join("  ")}  ${paint(color, result.ok ? "32" : result.passed > 0 ? "33" : "31", count)}`;
+}
+
+function gradeColorCode(grade) {
+  if (grade === "S" || grade === "A") return "32";
+  if (grade === "B") return "36";
+  if (grade === "C") return "33";
+  return "31";
 }
 
 function formatRiskLabel(risk) {
@@ -76,16 +137,52 @@ function formatAiCell(ai) {
   return `${ai.passed}/${ai.total}${failed}`;
 }
 
-export function printHelp() {
-  console.log(`proxy-check v${pkg.version} — Zero-dependency Residential IP, AI Unlock & Proxy Diagnostics CLI
+const ENV_PROXY_VARS = [
+  "ALL_PROXY",
+  "all_proxy",
+  "HTTPS_PROXY",
+  "https_proxy",
+  "HTTP_PROXY",
+  "http_proxy"
+];
 
-Usage:
-  proxy-check --proxy <spec> [options]
-  proxy-check --file <path> [options]
-  proxy-check ip <ip1> [ip2 ...] [options]
-  proxy-check ai [services] [--proxy <spec>] [options]
-  proxy-check mcp
-  cat proxies.txt | proxy-check [options]
+/**
+ * Resolve a proxy specification from standard environment variables, if configured.
+ * Respects NO_PROXY / no_proxy when set to "*".
+ * @param {Record<string, string | undefined>} [env=process.env]
+ * @returns {{ envVar: string, spec: ReturnType<typeof parseProxySpec> } | null}
+ */
+export function resolveEnvProxy(env = process.env) {
+  const noProxy = (env.NO_PROXY || env.no_proxy || "").trim();
+  if (noProxy === "*") {
+    return null;
+  }
+
+  for (const envVar of ENV_PROXY_VARS) {
+    const raw = (env[envVar] || "").trim();
+    if (!raw) continue;
+    try {
+      const spec = parseProxySpec(raw, "http");
+      return { envVar, spec };
+    } catch {
+      // Ignore malformed env proxy values and keep checking fallbacks.
+    }
+  }
+  return null;
+}
+
+export function printHelp() {
+  console.log(`proxy-check v${pkg.version} — Check your IP, AI unlocks, local proxies & streaming
+
+Quick start:
+  proxy-check                               Check current IP + Grade + AI unlocks
+  proxy-check --share                       Mask IP for clean screenshot sharing
+  proxy-check scan                          Scan local Clash / v2rayN / Surge ports
+  proxy-check --media                       Include Netflix / YouTube / Disney+ / TikTok
+  proxy-check 73.15.1.1                     Check any IPv4/IPv6 address directly
+  proxy-check socks5://user:pass@ip:port    Check a proxy directly (passwords masked as ***)
+  proxy-check -f proxies.txt --only-home    Batch filter home broadband proxies
+  proxy-check ai / media / mcp              Run standalone AI, media, or MCP server
 
 Proxy formats:
   socks5://[user:pass@]host:port    socks5h://[user:pass@]host:port
@@ -97,22 +194,26 @@ Core options:
   -p, --proxy <spec>         Proxy specification (repeatable)
   -f, --file <path>          Read proxy list from file (- for STDIN; # comments ignored)
   -t, --type <proto>         Default protocol for bare specs (socks5|socks4|socks4a|http|https)
+      --direct               Bypass env proxy & test direct connection (or add baseline)
       --target <host:port>   Test raw TCP/TLS tunnel reachability without external IP probe
       --endpoint <url>       Custom IP/ASN JSON endpoint (disables multi-provider fallback)
       --provider <name>      IP intel provider (auto|ipquery|ipwho|ip-api|ipapi|ipinfo)
-      --direct               Include direct baseline check (local DNS + exit IP + leak check)
       --timeout <ms>         Per-check timeout in ms (default: 8000)
   -c, --concurrency <n>      Max concurrent checks, 1..100 (default: 5)
       --retries <n>          Retry failed proxies 0..3 times (default: 0)
 
-Residential / IP Intelligence & AI Unlock:
-      --ip <addr>            Inspect an IP directly for residential/broadband/risk (repeatable)
+IP Intelligence, AI & Media:
+      --ip <addr>            Inspect an IP directly (repeatable)
       --ip-file <path>       Read IP addresses from file (- for STDIN)
       --deep                 Run rDNS (PTR) + RIR registry native-origin verification
       --ai [services]        Test AI platforms (default: ${DEFAULT_AI_SERVICES.join(",")}; or 'all')
                              Supported: ${Object.keys(AI_SERVICES).join(", ")}
-      --probe-url <url>      Probe a custom HTTP/HTTPS URL through each proxy (repeatable)
+      --no-ai                Skip default AI unlock probes in self-check / scan mode
+      --media [services]     Test streaming unlocks (default: ${DEFAULT_MEDIA_SERVICES.join(",")}; or 'all')
+      --probe-url <url>      Probe a custom HTTP/HTTPS URL (repeatable)
       --check-rotation       Probe exit IP twice to detect static vs rotating proxies
+      --share                Mask IPs, omit rDNS/local DNS, and add footer for sharing
+      --mask-ip              Mask IP addresses in terminal output
 
 Filtering, Sorting & Export:
       --only-residential     Keep only residential or mobile proxies
@@ -127,10 +228,9 @@ Filtering, Sorting & Export:
       --sort <mode>          Sort results by latency, risk, or status
       --export-ok <path>     Write matched healthy results to file
       --export-format <fmt>  Export format: url, hostport, json, or csv (default: url)
-      --json                 Output structured JSON
-      --jsonl                Output newline-delimited JSON (one object per line)
+      --json / --jsonl       Output structured JSON or newline-delimited JSONL
       --no-color             Disable ANSI colors
-      --mcp                  Start zero-dependency MCP stdio server (same as 'proxy-check mcp')
+      --mcp                  Start MCP stdio server (same as 'proxy-check mcp')
   -h, --help                 Show this help message
   -v, --version              Show version
 
@@ -150,8 +250,12 @@ export function parseCliArgs(argv) {
     provider: "auto",
     deep: false,
     ai: null,
+    noAi: false,
+    media: null,
     probeUrls: [],
     checkRotation: false,
+    share: false,
+    maskIp: false,
     onlyResidential: false,
     onlyHomeBroadband: false,
     ipTypes: [],
@@ -177,10 +281,17 @@ export function parseCliArgs(argv) {
   };
 
   let startIdx = 0;
-  if (argv[0] === "ip" || argv[0] === "ai" || argv[0] === "mcp") {
+  if (
+    argv[0] === "ip" ||
+    argv[0] === "me" ||
+    argv[0] === "ai" ||
+    argv[0] === "media" ||
+    argv[0] === "scan" ||
+    argv[0] === "mcp"
+  ) {
     opts.subcommand = argv[0];
     startIdx = 1;
-    if (opts.subcommand === "ip") {
+    if (opts.subcommand === "ip" || opts.subcommand === "me" || opts.subcommand === "scan") {
       opts.deep = true;
     } else if (opts.subcommand === "ai") {
       if (argv[1] && looksLikeAiServiceList(argv[1])) {
@@ -188,6 +299,13 @@ export function parseCliArgs(argv) {
         startIdx = 2;
       } else {
         opts.ai = [...DEFAULT_AI_SERVICES];
+      }
+    } else if (opts.subcommand === "media") {
+      if (argv[1] && looksLikeMediaServiceList(argv[1])) {
+        opts.media = parseMediaServicesArg(argv[1]);
+        startIdx = 2;
+      } else {
+        opts.media = [...DEFAULT_MEDIA_SERVICES];
       }
     } else if (opts.subcommand === "mcp") {
       opts.mcp = true;
@@ -206,6 +324,10 @@ export function parseCliArgs(argv) {
 
     if (arg.startsWith("--ai=")) {
       opts.ai = parseAiServicesArg(arg.slice(5));
+      continue;
+    }
+    if (arg.startsWith("--media=")) {
+      opts.media = parseMediaServicesArg(arg.slice(8));
       continue;
     }
 
@@ -262,6 +384,24 @@ export function parseCliArgs(argv) {
         } else {
           opts.ai = [...DEFAULT_AI_SERVICES];
         }
+        break;
+      case "--no-ai":
+        opts.noAi = true;
+        break;
+      case "--media":
+        if (i + 1 < argv.length && looksLikeMediaServiceList(argv[i + 1])) {
+          i += 1;
+          opts.media = parseMediaServicesArg(argv[i]);
+        } else {
+          opts.media = [...DEFAULT_MEDIA_SERVICES];
+        }
+        break;
+      case "--share":
+        opts.share = true;
+        opts.maskIp = true;
+        break;
+      case "--mask-ip":
+        opts.maskIp = true;
         break;
       case "--probe-url":
         opts.probeUrls.push(nextValue());
@@ -381,8 +521,9 @@ export function parseCliArgs(argv) {
         if (arg.startsWith("-")) {
           throw new Error(`Unknown option: ${arg}`);
         }
-        if (opts.subcommand === "ip") {
+        if (opts.subcommand === "ip" || net.isIP(arg) !== 0) {
           opts.ips.push(arg);
+          opts.deep = true;
         } else {
           opts.proxies.push(arg);
         }
@@ -457,17 +598,177 @@ export function formatAiTable(services, { color = false } = {}) {
   return lines.join("\n");
 }
 
-export function formatTable(rows, { color = false } = {}) {
+export function formatDetailCard(row, { color = false, share = false, maskIp = false } = {}) {
+  const shouldMask = Boolean(maskIp || share);
+  const displayIp = (ip) => (shouldMask ? maskIpAddress(ip) : ip);
+
+  let title;
+  if (row.mode === "ip") {
+    title = `IP Inspection · ${displayIp(row.proxy || row.ip || "-")}`;
+  } else if (row.viaEnvProxy) {
+    title = `Current IP · via $${row.viaEnvProxy} (${row.proxy})`;
+  } else {
+    title = "Current IP · Direct";
+  }
+  if (!row.ok) {
+    title = `${title} (FAILED)`;
+  } else if (row.grade) {
+    const badge = `[${row.grade.grade} · ${row.grade.score}/100]`;
+    title = `${title}  ${paint(color, gradeColorCode(row.grade.grade), badge)}`;
+  }
+
+  const lines = [
+    paint(color, row.ok ? "1;36" : "1;31", title),
+    paint(color, "90", "──────────────────────────────────────────")
+  ];
+
+  const rows = [];
+  if (!row.ok) {
+    rows.push(["Error", paint(color, "31", row.error || "failed")]);
+  } else {
+    if (row.grade) {
+      rows.push([
+        "Grade",
+        `${paint(color, gradeColorCode(row.grade.grade), row.grade.grade)} · ${row.grade.summary}`
+      ]);
+    }
+    if (row.ip) {
+      rows.push(["IP", paint(color, "1", displayIp(row.ip))]);
+    }
+    if (row.dualStack) {
+      const primaryIsV4 = net.isIP(row.ip || "") === 4;
+      const otherLabel = primaryIsV4 ? "IPv6" : "IPv4";
+      const otherEntry = primaryIsV4 ? row.dualStack.ipv6 : row.dualStack.ipv4;
+      if (otherEntry?.ip) {
+        const suffix = otherEntry.country ? ` (${otherEntry.country})` : "";
+        rows.push([otherLabel, `${displayIp(otherEntry.ip)}${suffix}`]);
+      }
+    }
+    const locationParts = [];
+    for (const part of [row.country, row.city, row.region]) {
+      if (part && !locationParts.includes(part)) {
+        locationParts.push(part);
+      }
+    }
+    if (locationParts.length > 0) {
+      rows.push(["Location", locationParts.join(" · ")]);
+    }
+    const asnIsp = [row.asn, row.isp].filter(Boolean).join(" ");
+    if (asnIsp) {
+      rows.push(["ASN / ISP", asnIsp]);
+    }
+    if (row.label) {
+      let catText = row.isHomeBroadband ? `${row.label} (Home Broadband)` : row.label;
+      if (color) {
+        if (row.isHomeBroadband || row.ipCategory === "mobile") catText = paint(true, "32", catText);
+        else if (row.ipCategory === "isp") catText = paint(true, "36", catText);
+        else if (row.ipCategory === "datacenter") catText = paint(true, "33", catText);
+        else if (row.ipCategory === "vpn_proxy") catText = paint(true, "31", catText);
+      }
+      rows.push(["Category", catText]);
+    }
+    if (row.ipOrigin && row.ipOrigin !== "unknown") {
+      let originText;
+      if (row.ipOrigin === "native") {
+        originText = row.rirCountry ? `Native (RIR: ${row.rirCountry})` : "Native";
+        if (color) originText = paint(true, "32", originText);
+      } else {
+        originText =
+          row.rirCountry && row.country
+            ? `Broadcast (RIR: ${row.rirCountry} -> ${row.country})`
+            : row.rirCountry
+              ? `Broadcast (RIR: ${row.rirCountry})`
+              : "Broadcast";
+        if (color) originText = paint(true, "33", originText);
+      }
+      rows.push(["Origin", originText]);
+    }
+    if (row.risk && typeof row.risk.score === "number") {
+      let riskText = `${row.risk.score}/100 (${row.risk.level})`;
+      if (color) {
+        const rCode =
+          row.risk.level === "low" ? "32" : row.risk.level === "medium" ? "33" : "31";
+        riskText = paint(true, rCode, riskText);
+      }
+      rows.push(["Risk", riskText]);
+    }
+    if (row.rdns && !shouldMask) {
+      rows.push(["rDNS", row.rdns]);
+    }
+    if (row.totalMs !== null && row.totalMs !== undefined) {
+      let latText = `${row.totalMs}ms`;
+      if (row.mode === "direct" && row.dnsMs !== null && row.dnsMs !== undefined) {
+        latText = `${row.totalMs}ms (DNS ${row.dnsMs}ms)`;
+      } else if (row.handshakeMs !== null && row.handshakeMs !== undefined) {
+        latText = `${row.totalMs}ms (handshake ${row.handshakeMs}ms)`;
+      }
+      rows.push(["Latency", latText]);
+    }
+    if (row.dnsIps?.length && !shouldMask) {
+      rows.push(["Local DNS", row.dnsIps.join(", ")]);
+    }
+    if (row.ai?.services?.length) {
+      rows.push(["AI Unlock", formatInlineProbes(row.ai, { color })]);
+    }
+    if (row.media?.services?.length) {
+      rows.push(["Media", formatInlineProbes(row.media, { color })]);
+    }
+  }
+
+  for (const [label, value] of rows) {
+    lines.push(`${paint(color, "90", label.padEnd(11))}  ${value}`);
+  }
+
+  if (row.dualStack?.mismatch) {
+    lines.push("");
+    lines.push(
+      paint(
+        color,
+        "33",
+        `⚠ Dual-stack mismatch: IPv4 (${row.dualStack.ipv4?.country}) != IPv6 (${row.dualStack.ipv6?.country}) — may trigger AI/geo blocks`
+      )
+    );
+  }
+
+  if (row.viaEnvProxy) {
+    lines.push("");
+    lines.push(paint(color, "90", `Tip: pass --direct to bypass $${row.viaEnvProxy}`));
+  }
+
+  if (
+    row.ai?.services?.length > 5 ||
+    row.ai?.services?.some((s) => s.service === "custom")
+  ) {
+    lines.push("");
+    lines.push(formatAiTable(row.ai.services, { color }));
+    lines.push(
+      `\nAI Unlock: ${row.ai.passed}/${row.ai.total} reachable${
+        row.ai.failedServices?.length ? ` (blocked: ${row.ai.failedServices.join(", ")})` : ""
+      }`
+    );
+  }
+
+  if (share) {
+    lines.push("");
+    lines.push(paint(color, "90", "Tested via npx @anbowork/proxy-check-cli"));
+  }
+
+  return lines.join("\n");
+}
+
+export function formatTable(rows, { color = false, maskIp = false } = {}) {
   if (rows.length === 0) return "";
 
   const showOrigin = rows.some(
     (r) => (r.ipOrigin && r.ipOrigin !== "unknown") || Boolean(r.rirCountry)
   );
   const showAi = rows.some((r) => Boolean(r.ai));
+  const showMedia = rows.some((r) => Boolean(r.media));
 
   const headers = ["STATUS", "TARGET", "LATENCY", "EXIT IP", "COUNTRY", "ASN / ISP", "CATEGORY", "RISK"];
   if (showOrigin) headers.push("ORIGIN");
   if (showAi) headers.push("AI");
+  if (showMedia) headers.push("MEDIA");
   headers.push("DETAIL");
 
   const data = rows.map((r) => {
@@ -477,8 +778,11 @@ export function formatTable(rows, { color = false } = {}) {
         detail = `connected ${r.target}`;
       } else if (r.mode === "ip") {
         detail = r.rdns ? `rDNS: ${r.rdns}` : r.provider || "ok";
+      } else if (r.mode === "direct") {
+        detail = `dns ${r.dnsMs ?? 0}ms`;
       } else {
         const parts = [`handshake ${r.handshakeMs ?? r.dnsMs ?? 0}ms`];
+        if (r.app) parts.unshift(r.app);
         if (r.attempts > 1) parts.push(`try ${r.attempts}`);
         if (r.rotation?.checked) parts.push(r.rotation.type);
         if (r.leakedDirectIp) parts.push("LEAK: matches direct IP");
@@ -492,7 +796,7 @@ export function formatTable(rows, { color = false } = {}) {
       r.ok ? "OK" : "FAIL",
       r.proxy,
       r.totalMs !== null ? `${r.totalMs}ms` : "-",
-      r.ip || "-",
+      r.ip ? (maskIp ? maskIpAddress(r.ip) : r.ip) : "-",
       r.country || "-",
       [r.asn, r.isp].filter(Boolean).join(" ") || "-",
       r.label || "-",
@@ -500,6 +804,7 @@ export function formatTable(rows, { color = false } = {}) {
     ];
     if (showOrigin) rowCells.push(formatOriginLabel(r));
     if (showAi) rowCells.push(formatAiCell(r.ai));
+    if (showMedia) rowCells.push(formatAiCell(r.media));
     rowCells.push(detail);
     return rowCells;
   });
@@ -598,6 +903,9 @@ export async function main(argv = process.argv.slice(2)) {
     ips.length === 0 &&
     !opts.direct &&
     opts.subcommand !== "ai" &&
+    opts.subcommand !== "media" &&
+    opts.subcommand !== "scan" &&
+    opts.subcommand !== "me" &&
     !process.stdin.isTTY
   ) {
     const stdinText = await readStdinText();
@@ -640,22 +948,130 @@ export async function main(argv = process.argv.slice(2)) {
     return aiResult.ok ? 0 : 1;
   }
 
-  if (specs.length === 0 && ips.length === 0 && !opts.direct) {
-    printHelp();
-    console.error("\nError: provide --proxy, --file, --ip, STDIN list, or --direct.");
-    return 1;
+  // Standalone streaming / media unlock check (`proxy-check media ...`)
+  if (
+    opts.subcommand === "media" &&
+    specs.length === 0 &&
+    ips.length === 0 &&
+    !opts.direct
+  ) {
+    const mediaResult = await checkMediaAccess({
+      proxySpec: null,
+      services: opts.media || DEFAULT_MEDIA_SERVICES,
+      timeoutMs: opts.timeoutMs,
+      concurrency: opts.concurrency
+    });
+    if (opts.jsonl) {
+      for (const s of mediaResult.services) {
+        console.log(JSON.stringify(s));
+      }
+    } else if (opts.json) {
+      console.log(JSON.stringify(mediaResult, null, 2));
+    } else {
+      console.log(formatAiTable(mediaResult.services, { color: useColor }));
+      console.log(
+        `\nMedia Unlock Summary: ${mediaResult.passed}/${mediaResult.total} reachable${
+          mediaResult.failedServices.length ? ` (blocked: ${mediaResult.failedServices.join(", ")})` : ""
+        }`
+      );
+    }
+    return mediaResult.ok ? 0 : 1;
   }
+
+  // Local proxy port scan (`proxy-check scan`)
+  if (opts.subcommand === "scan") {
+    const defaultScanAi = opts.noAi
+      ? []
+      : opts.ai || (isLoopbackEndpoint(opts.endpoint) ? [] : [...DEFAULT_AI_SERVICES]);
+    const scanResult = await scanLocalProxies({
+      envProxy: opts.direct ? null : resolveEnvProxy(),
+      checkOptions: {
+        endpoint: opts.endpoint,
+        provider: opts.provider,
+        deep: true,
+        aiServices: defaultScanAi,
+        mediaServices: opts.media || [],
+        probeUrls: opts.probeUrls,
+        aiConcurrency: opts.concurrency,
+        timeoutMs: opts.timeoutMs
+      }
+    });
+    const combined = [scanResult.direct, ...scanResult.proxies].filter(Boolean);
+    if (opts.jsonl) {
+      for (const r of combined) console.log(JSON.stringify(r));
+    } else if (opts.json) {
+      console.log(JSON.stringify(scanResult, null, 2));
+    } else if (scanResult.proxies.length === 0) {
+      console.log(
+        formatDetailCard(scanResult.direct, {
+          color: useColor,
+          share: opts.share,
+          maskIp: opts.maskIp
+        })
+      );
+      console.log("\nNo active local proxy ports detected (checked Clash, v2rayN, sing-box, Surge, etc.).");
+    } else {
+      console.log(formatTable(combined, { color: useColor, maskIp: opts.maskIp }));
+      console.log(
+        `\nScanned: ${scanResult.detectedPorts.length} local port(s) active, ${scanResult.proxies.filter((p) => p.ok).length}/${scanResult.proxies.length} proxy check(s) passed`
+      );
+    }
+    return scanResult.direct?.ok || scanResult.proxies.some((p) => p.ok) ? 0 : 1;
+  }
+
+  const isSelfCheck =
+    opts.subcommand === "me" ||
+    (specs.length === 0 && ips.length === 0 && opts.subcommand !== "ai" && opts.subcommand !== "media");
+  if (isSelfCheck) {
+    opts.deep = true;
+  }
+
+  const selfAiServices = opts.noAi
+    ? []
+    : opts.ai || (isLoopbackEndpoint(opts.endpoint) ? [] : [...DEFAULT_AI_SERVICES]);
 
   const specRegistry = new WeakMap();
   const rawResults = [];
   let directResult = null;
 
-  if (opts.direct) {
+  if (isSelfCheck) {
+    const envProxy = opts.direct ? null : resolveEnvProxy();
+    if (envProxy) {
+      const envRes = await checkProxy(envProxy.spec, {
+        endpoint: opts.endpoint,
+        provider: opts.provider,
+        deep: true,
+        aiServices: selfAiServices,
+        mediaServices: opts.media || [],
+        probeUrls: opts.probeUrls,
+        aiConcurrency: opts.concurrency,
+        timeoutMs: opts.timeoutMs,
+        retries: opts.retries
+      });
+      envRes.viaEnvProxy = envProxy.envVar;
+      specRegistry.set(envRes, envProxy.spec);
+      rawResults.push(envRes);
+    } else {
+      directResult = await checkDirect({
+        endpoint: opts.endpoint,
+        provider: opts.provider,
+        deep: true,
+        checkDualStack: !opts.endpoint,
+        aiServices: selfAiServices,
+        mediaServices: opts.media || [],
+        probeUrls: opts.probeUrls,
+        aiConcurrency: opts.concurrency,
+        timeoutMs: opts.timeoutMs
+      });
+      rawResults.push(directResult);
+    }
+  } else if (opts.direct) {
     directResult = await checkDirect({
       endpoint: opts.endpoint,
       provider: opts.provider,
       deep: opts.deep,
-      aiServices: opts.ai || [],
+      aiServices: opts.noAi ? [] : opts.ai || [],
+      mediaServices: opts.media || [],
       probeUrls: opts.probeUrls,
       aiConcurrency: opts.concurrency,
       timeoutMs: opts.timeoutMs
@@ -683,7 +1099,8 @@ export async function main(argv = process.argv.slice(2)) {
         target: opts.target,
         deep: opts.deep,
         checkRotation: opts.checkRotation,
-        aiServices: opts.ai || [],
+        aiServices: opts.noAi ? [] : opts.ai || [],
+        mediaServices: opts.media || [],
         probeUrls: opts.probeUrls,
         aiConcurrency: opts.concurrency,
         timeoutMs: opts.timeoutMs,
@@ -761,9 +1178,22 @@ export async function main(argv = process.argv.slice(2)) {
         2
       )
     );
+  } else if (!filtersActive && results.length === 1 && (isSelfCheck || results[0].mode === "ip")) {
+    console.log(
+      formatDetailCard(results[0], {
+        color: useColor,
+        share: opts.share,
+        maskIp: opts.maskIp
+      })
+    );
+    if (opts.exportOk) {
+      console.log(
+        `\nExported ${exportedCount} healthy entries (${opts.exportFormat}) -> ${opts.exportOk}`
+      );
+    }
   } else {
     if (results.length > 0) {
-      console.log(formatTable(results, { color: useColor }));
+      console.log(formatTable(results, { color: useColor, maskIp: opts.maskIp }));
     } else {
       console.log("No results matched the active filters.");
     }

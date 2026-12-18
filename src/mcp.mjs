@@ -7,7 +7,8 @@ import {
 } from "./filter.mjs";
 import { checkIp, SUPPORTED_PROVIDERS } from "./ip-intel.mjs";
 import { parseProxySpec } from "./parser.mjs";
-import { checkProxy } from "./probe.mjs";
+import { checkDirect, checkProxy } from "./probe.mjs";
+import { scanLocalProxies } from "./scanner.mjs";
 
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json");
@@ -16,15 +17,15 @@ export const MCP_TOOLS = [
   {
     name: "check_ip",
     description:
-      "Inspect one or more IPv4/IPv6 addresses for residential / home broadband (家宽), mobile, datacenter, native vs broadcast origin, rDNS, ASN/ISP, and fraud risk score.",
+      "Inspect one or more IPv4/IPv6 addresses — or omit 'ips' to inspect the current machine's public IP — for residential / home broadband (家宽), mobile, datacenter, native vs broadcast origin, rDNS, ASN/ISP, and fraud risk score.",
     inputSchema: {
       type: "object",
       properties: {
         ips: {
           type: "array",
           items: { type: "string" },
-          minItems: 1,
-          description: "List of IPv4 or IPv6 addresses to inspect."
+          description:
+            "Optional list of IPv4 or IPv6 addresses to inspect. Omit or pass empty array to check the current machine's public IP."
         },
         provider: {
           type: "string",
@@ -40,8 +41,7 @@ export const MCP_TOOLS = [
           minimum: 100,
           description: "Request timeout in milliseconds (default: 8000)."
         }
-      },
-      required: ["ips"]
+      }
     }
   },
   {
@@ -214,6 +214,31 @@ export const MCP_TOOLS = [
       },
       required: ["proxies"]
     }
+  },
+  {
+    name: "scan_local_proxies",
+    description:
+      "Scan common local proxy ports (Clash, Mihomo, v2rayN, sing-box, Surge, ShadowsocksX-NG) and compare their egress IPs, residential/native grades, and AI/media unlocks against the direct baseline.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        aiServices: {
+          type: "array",
+          items: { type: "string" },
+          description: `Optional AI services to test (supported: ${Object.keys(AI_SERVICES).join(", ")}, or ["all"]).`
+        },
+        mediaServices: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional streaming media services to test (netflix, youtube, disney, tiktok, spotify, or [\"all\"])."
+        },
+        timeoutMs: {
+          type: "integer",
+          minimum: 100,
+          description: "Per-check timeout in ms (default: 8000)."
+        }
+      }
+    }
   }
 ];
 
@@ -250,15 +275,28 @@ function normalizeAiServicesInput(services) {
  */
 export function createMcpHandler({ toolDeps = {} } = {}) {
   const deps = {
+    checkDirect: toolDeps.checkDirect || checkDirect,
     checkIp: toolDeps.checkIp || checkIp,
     checkProxy: toolDeps.checkProxy || checkProxy,
-    checkAiAccess: toolDeps.checkAiAccess || checkAiAccess
+    checkAiAccess: toolDeps.checkAiAccess || checkAiAccess,
+    scanLocalProxies: toolDeps.scanLocalProxies || scanLocalProxies
   };
 
   async function callTool(name, args = {}) {
     if (name === "check_ip") {
-      if (!Array.isArray(args.ips) || args.ips.length === 0) {
-        throw new Error("Parameter 'ips' must be a non-empty array of IP addresses");
+      if (args.ips !== undefined && !Array.isArray(args.ips)) {
+        throw new Error("Parameter 'ips' must be an array of IP addresses when provided");
+      }
+      if (!args.ips || args.ips.length === 0) {
+        const res = await deps.checkDirect({
+          provider: args.provider || "auto",
+          deep: args.deep !== false,
+          timeoutMs: args.timeoutMs ?? 8000
+        });
+        return {
+          summary: { total: 1, passed: res.ok ? 1 : 0, failed: res.ok ? 0 : 1 },
+          results: [res]
+        };
       }
       const results = await mapWithConcurrency(args.ips, 5, (ip) =>
         deps.checkIp(ip, {
@@ -366,6 +404,24 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
         },
         results: sorted
       };
+    }
+
+    if (name === "scan_local_proxies") {
+      const aiServices = normalizeAiServicesInput(args.aiServices);
+      const mediaServices = Array.isArray(args.mediaServices)
+        ? args.mediaServices
+        : typeof args.mediaServices === "string" && args.mediaServices.trim()
+          ? args.mediaServices.split(",").map((s) => s.trim()).filter(Boolean)
+          : [];
+      return deps.scanLocalProxies({
+        checkOptions: {
+          provider: "auto",
+          deep: true,
+          aiServices,
+          mediaServices,
+          timeoutMs: args.timeoutMs ?? 8000
+        }
+      });
     }
 
     throw new Error(`Unknown tool "${name}"`);

@@ -3,8 +3,10 @@ import net from "node:net";
 import { checkAiAccess } from "./ai-check.mjs";
 import { openDirectTcp, requestThroughSocket } from "./http-client.mjs";
 import {
+  checkIp,
   classifyIpProfile,
   classifyIpType,
+  computeIpGrade,
   DEFAULT_ENDPOINT,
   DEFAULT_RIR_ENDPOINT_BASE,
   extractGeoSummary,
@@ -13,6 +15,7 @@ import {
   lookupRirCountry,
   resolveProviderEndpoints
 } from "./ip-intel.mjs";
+import { checkMediaAccess } from "./media-check.mjs";
 import { maskProxy } from "./parser.mjs";
 import { connectViaProxy } from "./protocols.mjs";
 
@@ -115,9 +118,83 @@ function emptyFailureFields() {
     rdns: null,
     risk: null,
     reasons: [],
+    grade: null,
     rotation: null,
-    ai: null
+    dualStack: null,
+    ai: null,
+    media: null
   };
+}
+
+/**
+ * Probe the complementary IP family (IPv4 or IPv6) to detect dual-stack egress country mismatches.
+ * Never throws on single-stack hosts (e.g. IPv6 unavailable).
+ */
+export async function checkDualStack({
+  primaryIp,
+  primaryCountry = null,
+  timeoutMs = 3000,
+  v4Endpoint = "https://api4.ipify.org?format=json",
+  v6Endpoint = "https://api6.ipify.org?format=json",
+  lookupCountryFn = null,
+  tlsOptions = null
+} = {}) {
+  const family = net.isIP(String(primaryIp || "").trim());
+  const empty = { ipv4: null, ipv6: null, mismatch: false };
+  if (family !== 4 && family !== 6) return empty;
+
+  const primaryEntry = {
+    ip: String(primaryIp).trim(),
+    country: primaryCountry ? String(primaryCountry).toUpperCase() : null
+  };
+  const result =
+    family === 4
+      ? { ipv4: primaryEntry, ipv6: null, mismatch: false }
+      : { ipv4: null, ipv6: primaryEntry, mismatch: false };
+
+  const secondaryFamily = family === 4 ? 6 : 4;
+  const secondaryEndpoint = secondaryFamily === 6 ? v6Endpoint : v4Endpoint;
+
+  try {
+    const urlObj = new URL(secondaryEndpoint);
+    const port = urlObj.port ? Number(urlObj.port) : urlObj.protocol === "https:" ? 443 : 80;
+    const probeTimeout = Math.min(3000, timeoutMs);
+    const socket = await openDirectTcp(urlObj.hostname, port, probeTimeout, {
+      family: secondaryFamily
+    });
+    const resp = await requestThroughSocket(socket, urlObj, probeTimeout, {
+      tlsOptions: tlsOptions || undefined
+    });
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      const parsed = JSON.parse(resp.body);
+      const secIp = typeof parsed?.ip === "string" ? parsed.ip.trim() : null;
+      if (secIp && net.isIP(secIp) === secondaryFamily) {
+        let secCountry = null;
+        try {
+          if (typeof lookupCountryFn === "function") {
+            secCountry = await lookupCountryFn(secIp);
+          } else {
+            const info = await checkIp(secIp, { deep: false, timeoutMs: probeTimeout });
+            secCountry = info?.ok && info.country ? String(info.country).toUpperCase() : null;
+          }
+        } catch {
+          secCountry = null;
+        }
+        const entry = { ip: secIp, country: secCountry };
+        if (secondaryFamily === 6) result.ipv6 = entry;
+        else result.ipv4 = entry;
+      }
+    }
+  } catch {
+    // Ignore when complementary IP family is unavailable.
+  }
+
+  result.mismatch = Boolean(
+    result.ipv4?.country &&
+      result.ipv6?.country &&
+      result.ipv4.country.toUpperCase() !== result.ipv6.country.toUpperCase()
+  );
+  return result;
 }
 
 /**
@@ -284,17 +361,41 @@ async function checkProxyOnce(proxySpec, options = {}) {
   }
 
   let ai = null;
-  if ((options.aiServices && options.aiServices.length > 0) || (options.probeUrls && options.probeUrls.length > 0)) {
-    ai = await checkAiAccess({
-      proxySpec,
-      services: options.aiServices || [],
-      probeUrls: options.probeUrls || [],
-      timeoutMs,
-      concurrency: options.aiConcurrency ?? 5,
-      serviceOverrides: options.aiServiceOverrides,
-      tlsOptions: options.tlsOptions
-    });
+  let media = null;
+  const runAi =
+    (options.aiServices && options.aiServices.length > 0) ||
+    (options.probeUrls && options.probeUrls.length > 0);
+  const runMedia = options.mediaServices && options.mediaServices.length > 0;
+
+  if (runAi || runMedia) {
+    const [aiRes, mediaRes] = await Promise.all([
+      runAi
+        ? checkAiAccess({
+            proxySpec,
+            services: options.aiServices || [],
+            probeUrls: options.probeUrls || [],
+            timeoutMs,
+            concurrency: options.aiConcurrency ?? 5,
+            serviceOverrides: options.aiServiceOverrides,
+            tlsOptions: options.tlsOptions
+          })
+        : Promise.resolve(null),
+      runMedia
+        ? checkMediaAccess({
+            proxySpec,
+            services: options.mediaServices || [],
+            timeoutMs,
+            concurrency: options.aiConcurrency ?? 5,
+            serviceOverrides: options.mediaServiceOverrides,
+            tlsOptions: options.tlsOptions
+          })
+        : Promise.resolve(null)
+    ]);
+    ai = aiRes;
+    media = mediaRes;
   }
+
+  const grade = computeIpGrade({ ...profile, ai });
 
   return {
     mode: "endpoint",
@@ -316,8 +417,11 @@ async function checkProxyOnce(proxySpec, options = {}) {
     org: intel.org,
     timezone: intel.timezone,
     ...profile,
+    grade,
     rotation,
+    dualStack: null,
     ai,
+    media,
     error: null
   };
 }
@@ -413,17 +517,52 @@ export async function checkDirect(options = {}) {
   const directMs = Date.now() - startedAt;
 
   let ai = null;
-  if ((options.aiServices && options.aiServices.length > 0) || (options.probeUrls && options.probeUrls.length > 0)) {
-    ai = await checkAiAccess({
-      proxySpec: null,
-      services: options.aiServices || [],
-      probeUrls: options.probeUrls || [],
-      timeoutMs,
-      concurrency: options.aiConcurrency ?? 5,
-      serviceOverrides: options.aiServiceOverrides,
-      tlsOptions: options.tlsOptions
-    });
+  let media = null;
+  let dualStack = null;
+  const runAi =
+    (options.aiServices && options.aiServices.length > 0) ||
+    (options.probeUrls && options.probeUrls.length > 0);
+  const runMedia = options.mediaServices && options.mediaServices.length > 0;
+  const runDualStack = options.checkDualStack === true && !options.endpoint && Boolean(intel.ip);
+
+  if (runAi || runMedia || runDualStack) {
+    const [aiRes, mediaRes, dualRes] = await Promise.all([
+      runAi
+        ? checkAiAccess({
+            proxySpec: null,
+            services: options.aiServices || [],
+            probeUrls: options.probeUrls || [],
+            timeoutMs,
+            concurrency: options.aiConcurrency ?? 5,
+            serviceOverrides: options.aiServiceOverrides,
+            tlsOptions: options.tlsOptions
+          })
+        : Promise.resolve(null),
+      runMedia
+        ? checkMediaAccess({
+            proxySpec: null,
+            services: options.mediaServices || [],
+            timeoutMs,
+            concurrency: options.aiConcurrency ?? 5,
+            serviceOverrides: options.mediaServiceOverrides,
+            tlsOptions: options.tlsOptions
+          })
+        : Promise.resolve(null),
+      runDualStack
+        ? checkDualStack({
+            primaryIp: intel.ip,
+            primaryCountry: intel.country,
+            timeoutMs: Math.min(3000, timeoutMs),
+            tlsOptions: options.tlsOptions
+          })
+        : Promise.resolve(null)
+    ]);
+    ai = aiRes;
+    media = mediaRes;
+    dualStack = dualRes;
   }
+
+  const grade = computeIpGrade({ ...profile, ai, dualStack });
 
   return {
     mode: "direct",
@@ -445,8 +584,11 @@ export async function checkDirect(options = {}) {
     org: intel.org,
     timezone: intel.timezone,
     ...profile,
+    grade,
     rotation: null,
+    dualStack,
     ai,
+    media,
     attempts: 1,
     error: null
   };

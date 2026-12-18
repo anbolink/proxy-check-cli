@@ -460,4 +460,86 @@ describe("local loopback protocol handshakes", () => {
     assert.equal(res.ip, "203.0.113.10");
     assert.equal(res.ipType, "isp");
   });
+
+  function spawnCli(args, extraEnv = {}) {
+    const cleanEnv = { ...process.env };
+    for (const k of [
+      "ALL_PROXY",
+      "all_proxy",
+      "HTTPS_PROXY",
+      "https_proxy",
+      "HTTP_PROXY",
+      "http_proxy",
+      "NO_PROXY",
+      "no_proxy"
+    ]) {
+      delete cleanEnv[k];
+    }
+    return new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [CLI_BIN_PATH, ...args], {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...cleanEnv, ...extraEnv }
+      });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", (d) => { stdout += d.toString("utf8"); });
+      child.stderr.on("data", (d) => { stderr += d.toString("utf8"); });
+      child.on("error", reject);
+      child.on("close", (status) => resolve({ status, stdout, stderr }));
+    });
+  }
+
+  it("checks current machine IP with zero args, 'me', and bare 'ip' and renders detail card", async () => {
+    const endpoint = `http://127.0.0.1:${httpEndpointPort}/`;
+
+    const cardRun = await spawnCli(["--endpoint", endpoint]);
+    assert.equal(cardRun.status, 0, cardRun.stderr);
+    assert.match(cardRun.stdout, /Current IP · Direct/);
+    assert.match(cardRun.stdout, /203\.0\.113\.10/);
+    assert.match(cardRun.stdout, /JP · Tokyo/);
+    assert.match(cardRun.stdout, /DNS \d+ms/);
+
+    const jsonRun = await spawnCli(["--endpoint", endpoint, "--json"]);
+    assert.equal(jsonRun.status, 0, jsonRun.stderr);
+    const parsed = JSON.parse(jsonRun.stdout);
+    assert.equal(parsed.summary.passed, 1);
+    assert.equal(parsed.results[0].mode, "direct");
+    assert.equal(parsed.results[0].ip, "203.0.113.10");
+
+    const meRun = await spawnCli(["me", "--endpoint", endpoint]);
+    assert.equal(meRun.status, 0, meRun.stderr);
+    assert.match(meRun.stdout, /Current IP · Direct/);
+
+    const bareIpRun = await spawnCli(["ip", "--endpoint", endpoint]);
+    assert.equal(bareIpRun.status, 0, bareIpRun.stderr);
+    assert.match(bareIpRun.stdout, /Current IP · Direct/);
+  });
+
+  it("auto-detects bare positional IP without 'ip' subcommand or --ip flag", async () => {
+    const res = await spawnCli(["73.15.1.1", "--endpoint", `http://127.0.0.1:${httpEndpointPort}/`]);
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /IP Inspection · 73\.15\.1\.1/);
+    assert.match(res.stdout, /203\.0\.113\.10/);
+  });
+
+  it("detects env proxy in self-check mode and bypasses it with --direct", async () => {
+    const endpoint = `http://127.0.0.1:${httpEndpointPort}/`;
+    const envProxy = `socks5://127.0.0.1:${socks5OpenPort}`;
+
+    const viaEnv = await spawnCli(["--endpoint", endpoint], { ALL_PROXY: envProxy });
+    assert.equal(viaEnv.status, 0, viaEnv.stderr);
+    assert.match(viaEnv.stdout, /Current IP · via \$ALL_PROXY/);
+    assert.match(viaEnv.stdout, /Tip: pass --direct to bypass \$ALL_PROXY/);
+
+    const viaEnvJson = await spawnCli(["--endpoint", endpoint, "--json"], { ALL_PROXY: envProxy });
+    assert.equal(viaEnvJson.status, 0, viaEnvJson.stderr);
+    const parsedEnv = JSON.parse(viaEnvJson.stdout);
+    assert.equal(parsedEnv.results[0].viaEnvProxy, "ALL_PROXY");
+    assert.equal(parsedEnv.results[0].mode, "endpoint");
+
+    const bypassed = await spawnCli(["--endpoint", endpoint, "--direct"], { ALL_PROXY: envProxy });
+    assert.equal(bypassed.status, 0, bypassed.stderr);
+    assert.match(bypassed.stdout, /Current IP · Direct/);
+    assert.doesNotMatch(bypassed.stdout, /via \$ALL_PROXY/);
+  });
 });

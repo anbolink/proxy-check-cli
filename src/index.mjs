@@ -16,10 +16,12 @@ export {
   checkIp,
   classifyIpProfile,
   classifyIpType,
+  computeIpGrade,
   extractGeoSummary,
   extractIpIntel,
   lookupRdns,
   lookupRirCountry,
+  maskIpAddress,
   resolveProviderEndpoints
 } from "./ip-intel.mjs";
 export {
@@ -31,10 +33,24 @@ export {
   parseAiServicesArg
 } from "./ai-check.mjs";
 export {
+  MEDIA_SERVICES,
+  DEFAULT_MEDIA_SERVICES,
+  checkMediaAccess,
+  checkMediaService,
+  evaluateMediaResponse,
+  parseMediaServicesArg
+} from "./media-check.mjs";
+export {
   checkDirect,
+  checkDualStack,
   checkProxy,
   parseTarget
 } from "./probe.mjs";
+export {
+  COMMON_LOCAL_PORTS,
+  probeLocalPort,
+  scanLocalProxies
+} from "./scanner.mjs";
 export {
   connectHttpProxy,
   connectHttpsProxy,

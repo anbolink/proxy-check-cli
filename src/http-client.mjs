@@ -97,9 +97,13 @@ function tryParseHttpResponse(raw, { allowCloseDelimited = false } = {}) {
 /**
  * Open a direct TCP socket to targetHost:targetPort with timeout.
  */
-export function openDirectTcp(host, port, timeoutMs = 8000) {
+export function openDirectTcp(host, port, timeoutMs = 8000, options = {}) {
   return new Promise((resolve, reject) => {
-    const socket = net.createConnection({ host, port });
+    const connOpts = { host, port };
+    if (options.family === 4 || options.family === 6) {
+      connOpts.family = options.family;
+    }
+    const socket = net.createConnection(connOpts);
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -179,7 +183,7 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000, reqOption
     const sendRequest = () => {
       const mergedHeaders = {
         Host: urlObj.host,
-        "User-Agent": "anbolink-proxy-check/0.3.0",
+        "User-Agent": "anbolink-proxy-check/0.4.0",
         Accept: "application/json, text/html;q=0.9, */*;q=0.8",
         "Accept-Encoding": "identity",
         Connection: "close",

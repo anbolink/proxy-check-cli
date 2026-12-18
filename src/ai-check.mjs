@@ -46,6 +46,11 @@ export const AI_SERVICES = {
     key: "huggingface",
     label: "HuggingFace",
     url: "https://huggingface.co/api/whoami-v2"
+  },
+  chatgpt: {
+    key: "chatgpt",
+    label: "ChatGPT Web",
+    url: "https://chatgpt.com/"
   }
 };
 
@@ -197,6 +202,15 @@ export function evaluateAiResponse(serviceKey, { statusCode, headers = {}, body 
     if (statusCode === 403) {
       return { ok: false, status: "blocked", detail: "Blocked (403)" };
     }
+  } else if (serviceKey === "chatgpt") {
+    if ([200, 301, 302, 307, 308].includes(statusCode)) {
+      return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
+    }
+    if (statusCode === 403) {
+      return hasGeoKeywords
+        ? { ok: false, status: "geo_blocked", detail: "Geo-blocked (403)" }
+        : { ok: false, status: "blocked", detail: "Blocked (403)" };
+    }
   } else if (serviceKey === "github") {
     if (statusCode === 200) {
       return { ok: true, status: "ok", detail: "Reachable (200)" };
@@ -302,7 +316,7 @@ export async function checkAiService({
     const remaining = Math.max(500, timeoutMs - (Date.now() - startedAt));
     const resp = await requestThroughSocket(socket, urlObj, remaining, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.3.0)"
+        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.0)"
       },
       tlsOptions: tlsOptions || undefined
     });

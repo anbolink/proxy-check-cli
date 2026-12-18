@@ -767,7 +767,7 @@ export async function lookupRirCountry(
   try {
     const url = `${rirEndpointBase}${encodeURIComponent(ip)}`;
     const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.3.0" },
+      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.0" },
       signal: AbortSignal.timeout(timeoutMs)
     });
     if (!res.ok) return null;
@@ -777,6 +777,115 @@ export async function lookupRirCountry(
   } catch {
     return null;
   }
+}
+
+/**
+ * Mask an IPv4 or IPv6 address for safe screenshot/social sharing.
+ * IPv4: `a.b.c.d` -> `a.b.*.*`
+ * IPv6: keeps first 2 colon segments + `:*:*`
+ */
+export function maskIpAddress(ip) {
+  if (!ip || typeof ip !== "string") return ip;
+  const trimmed = ip.trim();
+  const family = net.isIP(trimmed);
+  if (family === 4) {
+    const parts = trimmed.split(".");
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.*.*`;
+    }
+  } else if (family === 6) {
+    const parts = trimmed.split(":").filter((p) => p.length > 0);
+    if (parts.length >= 2) {
+      return `${parts[0]}:${parts[1]}:*:*`;
+    }
+    return "*:*";
+  }
+  return trimmed;
+}
+
+/**
+ * Compute an overall human-readable IP quality grade (S/A/B/C/D) and score (0..100).
+ */
+export function computeIpGrade(row = {}) {
+  const riskScore = typeof row.risk?.score === "number" ? row.risk.score : 25;
+  let score = 100 - riskScore;
+
+  if (row.isHomeBroadband) {
+    score += 10;
+  } else if (row.ipCategory === "mobile") {
+    score += 8;
+  } else if (row.ipCategory === "isp") {
+    score += 4;
+  } else if (row.ipCategory === "datacenter") {
+    score -= 12;
+  } else if (row.ipCategory === "vpn_proxy") {
+    score -= 30;
+  }
+
+  if (row.isNative === true) {
+    score += 6;
+  } else if (row.isNative === false) {
+    score -= 10;
+  }
+
+  if (row.dualStack?.mismatch) {
+    score -= 8;
+  }
+
+  if (row.ai && typeof row.ai.total === "number" && row.ai.total > 0) {
+    if (row.ai.passed === row.ai.total) {
+      score += 5;
+    } else if (row.ai.passed === 0) {
+      score -= 15;
+    } else {
+      score -= 5;
+    }
+  }
+
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  let grade;
+  if (
+    score >= 90 &&
+    (row.isResidential || row.ipCategory === "isp") &&
+    (row.risk?.score ?? 100) <= 15 &&
+    row.isNative !== false
+  ) {
+    grade = "S";
+  } else if (score >= 75) {
+    grade = "A";
+  } else if (score >= 55) {
+    grade = "B";
+  } else if (score >= 35) {
+    grade = "C";
+  } else {
+    grade = "D";
+  }
+
+  let summary;
+  if (row.risk?.isTor) {
+    summary = "Tor Exit Node";
+  } else if (row.ipCategory === "vpn_proxy") {
+    summary = "High-Risk VPN/Proxy";
+  } else if (row.isHomeBroadband) {
+    if (row.isNative === false) summary = "Broadcast Residential";
+    else if (riskScore <= 15) summary = "Clean Native Residential";
+    else summary = "Residential Broadband";
+  } else if (row.ipCategory === "mobile") {
+    summary = row.isNative === false ? "Broadcast Mobile" : "Native Mobile";
+  } else if (row.ipCategory === "isp") {
+    summary = row.isNative === false ? "Broadcast Static ISP" : "Native Static ISP";
+  } else if (row.ipCategory === "datacenter") {
+    summary = row.isNative === false ? "Broadcast Datacenter" : "Native Datacenter";
+  } else if (row.ipCategory === "education") {
+    summary = "Education Network";
+  } else if (row.ipCategory === "business") {
+    summary = "Business Network";
+  } else {
+    summary = "Standard IP";
+  }
+
+  return { grade, score, summary };
 }
 
 function buildCustomIpUrl(endpoint, ip) {
@@ -849,7 +958,7 @@ export async function checkIp(ip, options = {}) {
   for (const candidate of candidates) {
     try {
       const res = await fetch(candidate.url, {
-        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.3.0" },
+        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.0" },
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (!res.ok) {
@@ -922,6 +1031,7 @@ export async function checkIp(ip, options = {}) {
   }
 
   const profile = classifyIpProfile(intel);
+  const grade = computeIpGrade(profile);
 
   return {
     mode: "ip",
@@ -940,6 +1050,7 @@ export async function checkIp(ip, options = {}) {
     org: intel.org,
     timezone: intel.timezone,
     ...profile,
+    grade,
     attempts: 1,
     error: null
   };

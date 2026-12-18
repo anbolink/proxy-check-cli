@@ -26,7 +26,7 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
     assert.equal(listRes.result.tools.length, MCP_TOOLS.length);
     assert.deepEqual(
       listRes.result.tools.map((t) => t.name),
-      ["check_ip", "check_proxy", "check_ai_access", "filter_proxies"]
+      ["check_ip", "check_proxy", "check_ai_access", "filter_proxies", "scan_local_proxies"]
     );
 
     const unknownRes = await handle({ jsonrpc: "2.0", id: 4, method: "unknown/method" });
@@ -36,6 +36,16 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
   it("dispatches all 4 MCP tools cleanly and masks passwords", async () => {
     const handle = createMcpHandler({
       toolDeps: {
+        checkDirect: async () => ({
+          mode: "direct",
+          proxy: "direct (no proxy)",
+          ip: "203.0.113.99",
+          ok: true,
+          ipCategory: "residential",
+          isHomeBroadband: true,
+          isNative: true,
+          risk: { score: 0, level: "low" }
+        }),
         checkIp: async (ip) => ({
           mode: "ip",
           ip,
@@ -68,6 +78,11 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
             { service: "openai", ok: true, status: "ok" },
             { service: "claude", ok: true, status: "ok" }
           ]
+        }),
+        scanLocalProxies: async () => ({
+          direct: { mode: "direct", ok: true, ip: "198.51.100.1", country: "JP" },
+          detectedPorts: [{ port: 7890, protocol: "http", app: "Clash / Mihomo" }],
+          proxies: [{ mode: "endpoint", ok: true, app: "Clash / Mihomo (:7890)", ip: "73.15.1.1", country: "US", leakedDirectIp: false }]
         })
       }
     });
@@ -82,6 +97,28 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
     const ipPayload = JSON.parse(ipCall.result.content[0].text);
     assert.equal(ipPayload.summary.passed, 1);
     assert.equal(ipPayload.results[0].isHomeBroadband, true);
+
+    const selfIpCall = await handle({
+      jsonrpc: "2.0",
+      id: 101,
+      method: "tools/call",
+      params: { name: "check_ip", arguments: {} }
+    });
+    assert.equal(selfIpCall.result.isError, false);
+    const selfIpPayload = JSON.parse(selfIpCall.result.content[0].text);
+    assert.equal(selfIpPayload.summary.total, 1);
+    assert.equal(selfIpPayload.summary.passed, 1);
+    assert.equal(selfIpPayload.results[0].mode, "direct");
+    assert.equal(selfIpPayload.results[0].ip, "203.0.113.99");
+
+    const emptyIpCall = await handle({
+      jsonrpc: "2.0",
+      id: 102,
+      method: "tools/call",
+      params: { name: "check_ip", arguments: { ips: [] } }
+    });
+    assert.equal(emptyIpCall.result.isError, false);
+    assert.equal(JSON.parse(emptyIpCall.result.content[0].text).results[0].mode, "direct");
 
     const proxyCall = await handle({
       jsonrpc: "2.0",
@@ -118,6 +155,17 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
     const filterPayload = JSON.parse(filterCall.result.content[0].text);
     assert.equal(filterPayload.summary.matched, 1);
     assert.equal(filterPayload.summary.filteredOut, 1);
+
+    const scanCall = await handle({
+      jsonrpc: "2.0",
+      id: 14,
+      method: "tools/call",
+      params: { name: "scan_local_proxies", arguments: { aiServices: ["openai"] } }
+    });
+    assert.equal(scanCall.result.isError, false);
+    const scanPayload = JSON.parse(scanCall.result.content[0].text);
+    assert.equal(scanPayload.detectedPorts.length, 1);
+    assert.equal(scanPayload.proxies[0].leakedDirectIp, false);
   });
 
   it("runs stdio MCP subprocess via `proxy-check mcp` without stdout pollution", async () => {
@@ -157,7 +205,7 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
     assert.equal(lines.length, 3);
     assert.equal(lines[0].id, 1);
     assert.equal(lines[1].id, 2);
-    assert.equal(lines[1].result.tools.length, 4);
+    assert.equal(lines[1].result.tools.length, 5);
     assert.equal(lines[2].id, 3);
     const parsedCheckIp = JSON.parse(lines[2].result.content[0].text);
     assert.equal(parsedCheckIp.summary.failed, 1);
