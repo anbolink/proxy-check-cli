@@ -49,12 +49,12 @@ proxy-check --file proxies.txt --type socks5 --concurrency 5
 
 | Capability | Details |
 |---|---|
-| **Zero external dependencies** | Built strictly on Node.js `>= 20` standard modules (`node:net`, `node:tls`, `node:dns`) |
-| **Dual protocol handshake** | Supports SOCKS5 (RFC 1928 + RFC 1929 auth) and HTTP `CONNECT` (`Basic` auth) |
-| **Flexible formats** | Parses `socks5://`, `socks5h://`, `http://` URLs and batch `host:port:user:pass` lists |
-| **Credential redaction** | Always masks passwords as `***` in console tables and JSON output |
-| **Direct baseline** | `--direct` prints local DNS resolution and direct exit IP alongside proxied results |
-| **Offline tunnel mode** | `--target host:port` tests raw tunnel reachability without calling any third-party IP API |
+| `Zero-Deps` | Built strictly on Node.js `>= 20` standard modules (`node:net`, `node:tls`, `node:dns`) |
+| `Protocols` | Supports SOCKS5 (RFC 1928 + RFC 1929 auth) and HTTP `CONNECT` (`Basic` auth) |
+| `Formats` | Parses `socks5://`, `socks5h://`, `http://` URLs and batch `host:port:user:pass` lists |
+| `Redaction` | Always masks passwords as `***` in console tables and JSON output |
+| `Baseline` | `--direct` prints local DNS resolution and direct exit IP alongside proxied results |
+| `Tunnel` | `--target host:port` tests raw tunnel reachability without calling any third-party IP API |
 
 ---
 
@@ -62,14 +62,14 @@ proxy-check --file proxies.txt --type socks5 --concurrency 5
 
 | Option | Description |
 |---|---|
-| `-p, --proxy <spec>` | Proxy specification, repeatable |
-| `-f, --file <path>` | Read proxy list from a text file |
-| `-t, --type <proto>` | Default protocol for `host:port[:user:pass]`, `socks5` or `http` (default: `socks5`) |
-| `--target <host:port>` | Test raw tunnel reachability only, skipping IP/ASN lookup |
-| `--endpoint <url>` | Custom IP/ASN JSON endpoint (default: `https://ipwho.is/`) |
+| `--proxy` | Alias `-p <spec>`, proxy specification, repeatable |
+| `--file` | Alias `-f <path>`, read proxy list from a text file |
+| `--type` | Alias `-t <proto>`, default protocol for `host:port[:user:pass]`, `socks5` or `http` (default: `socks5`) |
+| `--target` | Accepts `<host:port>`, test raw tunnel reachability only, skipping IP/ASN lookup |
+| `--endpoint` | Accepts `<url>`, custom IP/ASN JSON endpoint (default: `https://ipwho.is/`) |
 | `--direct` | Include direct baseline and local DNS lookup (default: `false`) |
-| `--timeout <ms>` | Per-proxy timeout in milliseconds (default: `8000`) |
-| `-c, --concurrency <n>` | Maximum concurrent checks, `1`–`100` (default: `5`) |
+| `--timeout` | Accepts `<ms>`, per-proxy timeout in milliseconds (default: `8000`) |
+| `--concurrency` | Alias `-c <n>`, maximum concurrent checks, `1`–`100` (default: `5`) |
 | `--json` | Emit structured JSON output for scripts (default: `false`) |
 
 <details>
@@ -104,14 +104,12 @@ Summary: 2 passed, 1 failed (3 total)
 
 Powered by **[AnBoLink (AnboVPN)](https://www.anbolink.com)** — free zero-login online diagnostics for proxy, DNS, and ASN checks:
 
-| Tool / Solution | Purpose |
-|---|---|
-| **[SOCKS5 Proxy Checker](https://www.anbolink.com/tools/socks5-proxy-test)** | Test SOCKS5 proxy reachability and exit IP online |
-| **[HTTP Proxy Checker](https://www.anbolink.com/tools/http-proxy-test)** | Verify HTTP proxy connectivity and response status |
-| **[DNS Leak Test](https://www.anbolink.com/tools/dns-leak)** | Compare actual DNS resolvers against your proxy exit |
-| **[WebRTC Leak Test](https://www.anbolink.com/tools/webrtc-leak)** | Check if WebRTC exposes local or real public IP |
-| **[ASN Lookup](https://www.anbolink.com/tools/asn-lookup)** | Inspect ASN, organization, and ISP residential vs hosting type |
-| **[HTTP / SOCKS5 Proxy & Dedicated IP](https://www.anbolink.com/proxy-ip)** | Dedicated ISP residential IP and standalone proxy plans |
+- **[SOCKS5 Proxy Checker](https://www.anbolink.com/tools/socks5-proxy-test)** — Test SOCKS5 proxy reachability and exit IP online
+- **[HTTP Proxy Checker](https://www.anbolink.com/tools/http-proxy-test)** — Verify HTTP proxy connectivity and response status
+- **[DNS Leak Test](https://www.anbolink.com/tools/dns-leak)** — Compare actual DNS resolvers against your proxy exit
+- **[WebRTC Leak Test](https://www.anbolink.com/tools/webrtc-leak)** — Check if WebRTC exposes local or real public IP
+- **[ASN Lookup](https://www.anbolink.com/tools/asn-lookup)** — Inspect ASN, organization, and ISP residential vs hosting type
+- **[HTTP / SOCKS5 Proxy & Dedicated IP](https://www.anbolink.com/proxy-ip)** — Dedicated ISP residential IP and standalone proxy plans
 
 ---
 

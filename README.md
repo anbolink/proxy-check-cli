@@ -49,12 +49,12 @@ proxy-check --file proxies.txt --type socks5 --concurrency 5
 
 | 特性 | 说明 |
 |---|---|
-| **零第三方依赖** | 仅依赖 Node.js `>= 20` 内置模块（`node:net`、`node:tls`、`node:dns`） |
-| **双协议完整握手** | 支持 SOCKS5（RFC 1928 + RFC 1929 账密认证）与 HTTP `CONNECT`（Basic 认证） |
-| **兼容多种格式** | 支持标准 URL（`socks5://` / `socks5h://` / `http://`）与批量 `host:port:user:pass` |
-| **密码自动脱敏** | 终端表格与 JSON 输出中所有密码一律替换为 `***` |
-| **直连基线对照** | 加 `--direct` 同屏输出本机 DNS 解析与直连出口 IP，方便核对分流与泄漏 |
-| **纯隧道连通模式** | 通过 `--target host:port` 仅测试隧道握手与目标端口可达性，不请求外部 IP 库 |
+| `零依赖` | 仅依赖 Node.js `>= 20` 内置模块（`node:net`、`node:tls`、`node:dns`） |
+| `双协议` | 支持 SOCKS5（RFC 1928 + RFC 1929 账密认证）与 HTTP `CONNECT`（Basic 认证） |
+| `多格式` | 支持标准 URL（`socks5://` / `socks5h://` / `http://`）与批量 `host:port:user:pass` |
+| `自动脱敏` | 终端表格与 JSON 输出中所有密码一律替换为 `***` |
+| `直连对照` | 加 `--direct` 同屏输出本机 DNS 解析与直连出口 IP，方便核对分流与泄漏 |
+| `隧道模式` | 通过 `--target host:port` 仅测试隧道握手与目标端口可达性，不请求外部 IP 库 |
 
 ---
 
@@ -62,14 +62,14 @@ proxy-check --file proxies.txt --type socks5 --concurrency 5
 
 | 参数 | 说明 |
 |---|---|
-| `-p, --proxy <spec>` | 代理地址，可重复传入多条 |
-| `-f, --file <path>` | 从文本文件批量读取代理列表 |
-| `-t, --type <proto>` | `host:port[:user:pass]` 格式默认协议，`socks5` 或 `http`（默认 `socks5`） |
-| `--target <host:port>` | 仅测原始隧道可达性，跳过外部 IP/ASN 查询 |
-| `--endpoint <url>` | 自定义出口 IP / ASN 查询接口（默认 `https://ipwho.is/`） |
+| `--proxy` | 短参 `-p <spec>`，传入代理地址，可重复传入多条 |
+| `--file` | 短参 `-f <path>`，从文本文件批量读取代理列表 |
+| `--type` | 短参 `-t <proto>`，`host:port[:user:pass]` 格式默认协议，`socks5` 或 `http`（默认 `socks5`） |
+| `--target` | 传入 `<host:port>`，仅测原始隧道可达性，跳过外部 IP/ASN 查询 |
+| `--endpoint` | 传入 `<url>`，自定义出口 IP / ASN 查询接口（默认 `https://ipwho.is/`） |
 | `--direct` | 附带本机直连与本地 DNS 解析对照（默认关闭） |
-| `--timeout <ms>` | 单个代理超时毫秒数（默认 `8000`） |
-| `-c, --concurrency <n>` | 最大并发检测数，范围 `1`–`100`（默认 `5`） |
+| `--timeout` | 传入 `<ms>`，单个代理超时毫秒数（默认 `8000`） |
+| `--concurrency` | 短参 `-c <n>`，最大并发检测数，范围 `1`–`100`（默认 `5`） |
 | `--json` | 输出 JSON 结构化数据供脚本解析（默认关闭） |
 
 <details>
@@ -104,14 +104,12 @@ Summary: 2 passed, 1 failed (3 total)
 
 由 **[AnBoLink（安泊 VPN）](https://www.anbolink.com/zh)** 提供全套免费网页端网络与代理诊断工具，适合配合终端排查或分享给团队成员使用：
 
-| 在线工具 / 服务 | 用途 |
-|---|---|
-| **[SOCKS5 代理批量检测](https://www.anbolink.com/zh/tools/socks5-proxy-test)** | 网页端一次检测多条 SOCKS5 代理连通性与出口 IP |
-| **[HTTP 代理检测](https://www.anbolink.com/zh/tools/http-proxy-test)** | 检查 HTTP 代理可达性、响应状态与出口归属 |
-| **[DNS 泄漏检测](https://www.anbolink.com/zh/tools/dns-leak)** | 核对实际 DNS 解析服务器与代理出口是否一致 |
-| **[WebRTC 泄漏检测](https://www.anbolink.com/zh/tools/webrtc-leak)** | 检查浏览器 WebRTC 是否暴露内网或真实公网 IP |
-| **[ASN 与出口归属查询](https://www.anbolink.com/zh/tools/asn-lookup)** | 核对 IP 所属 ASN 运营商类型（家宽 / 机房） |
-| **[独享住宅 IP 与代理 IP](https://www.anbolink.com/zh/proxy-ip)** | 需要纯净 ISP 独享固定 IP 或 HTTP/SOCKS5 代理时查看 |
+- **[SOCKS5 代理批量检测](https://www.anbolink.com/zh/tools/socks5-proxy-test)** — 网页端一次检测多条 SOCKS5 代理连通性与出口 IP
+- **[HTTP 代理检测](https://www.anbolink.com/zh/tools/http-proxy-test)** — 检查 HTTP 代理可达性、响应状态与出口归属
+- **[DNS 泄漏检测](https://www.anbolink.com/zh/tools/dns-leak)** — 核对实际 DNS 解析服务器与代理出口是否一致
+- **[WebRTC 泄漏检测](https://www.anbolink.com/zh/tools/webrtc-leak)** — 检查浏览器 WebRTC 是否暴露内网或真实公网 IP
+- **[ASN 与出口归属查询](https://www.anbolink.com/zh/tools/asn-lookup)** — 核对 IP 所属 ASN 运营商类型（家宽 / 机房）
+- **[独享住宅 IP 与代理 IP](https://www.anbolink.com/zh/proxy-ip)** — 需要纯净 ISP 独享固定 IP 或 HTTP/SOCKS5 代理时查看
 
 ---
 
