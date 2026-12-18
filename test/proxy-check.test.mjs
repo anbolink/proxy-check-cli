@@ -7,9 +7,16 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { computeLatencyStats, sortCheckResults } from "../src/cli.mjs";
+import {
+  checkProxy as checkProxyFromIndex,
+  classifyIpType,
+  computeLatencyStats,
+  extractGeoSummary,
+  parseProxySpec as parseProxyFromIndex,
+  sortCheckResults
+} from "../src/index.mjs";
 import { loadProxyFile, maskProxy, parseProxySpec } from "../src/parser.mjs";
-import { checkProxy, classifyIpType, extractGeoSummary } from "../src/probe.mjs";
+import { checkProxy } from "../src/probe.mjs";
 import { connectViaProxy } from "../src/protocols.mjs";
 
 const CLI_BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/proxy-check.mjs");
@@ -441,5 +448,16 @@ describe("local loopback protocol handshakes", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it("exposes programmatic ESM API from src/index.mjs", async () => {
+    const spec = parseProxyFromIndex(`socks5://anbo:secret@127.0.0.1:${socks5AuthPort}`);
+    const res = await checkProxyFromIndex(spec, {
+      endpoint: `http://127.0.0.1:${httpEndpointPort}/`,
+      timeoutMs: 3000
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.ip, "203.0.113.10");
+    assert.equal(res.ipType, "isp");
   });
 });

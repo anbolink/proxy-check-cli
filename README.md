@@ -44,26 +44,53 @@
 无需克隆仓库，直接通过 `npx` 检测单条代理：
 
 ```bash
-npx @anbowork/proxy-check-cli --proxy socks5://user:pass@198.51.100.10:1080
+npx @anbowork/proxy-check-cli \
+  -p "socks5://user:pass@198.51.100.10:1080"
 ```
 
 从文件批量测速、与直连对比、按延迟排序并只导出可用代理：
 
 ```bash
-npx @anbowork/proxy-check-cli --file proxies.txt --direct --sort latency --export-ok ok.txt
+npx @anbowork/proxy-check-cli -f proxies.txt \
+  --direct --sort latency --export-ok ok.txt
 ```
 
 通过 STDIN 管道读取并输出 JSON（适合自动化脚本）：
 
 ```bash
-cat proxies.txt | npx @anbowork/proxy-check-cli --concurrency 10 --retries 1 --json
+cat proxies.txt | npx @anbowork/proxy-check-cli \
+  --concurrency 10 --retries 1 --json
 ```
 
 或全局安装后随时调用 `proxy-check`：
 
 ```bash
 npm install -g @anbowork/proxy-check-cli
-proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
+proxy-check -p "http://user:pass@198.51.100.10:8080" --direct
+```
+
+---
+
+## Node.js 编程调用
+
+除了命令行，也可以直接作为零依赖 ESM 模块导入到测试脚本或后端健康检查任务中：
+
+```js
+import {
+  parseProxySpec,
+  checkProxy,
+  computeLatencyStats
+} from "@anbowork/proxy-check-cli";
+
+const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
+const res = await checkProxy(spec, { timeoutMs: 5000, retries: 1 });
+
+console.log({
+  ok: res.ok,
+  ip: res.ip,
+  ipType: res.ipType, // "isp" | "hosting" | "unknown"
+  stats: computeLatencyStats([res])
+});
 ```
 
 ---
@@ -96,7 +123,7 @@ proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
 - `--no-color` — 关闭终端 ANSI 彩色输出（管道下自动关闭）
 
 <details>
-<summary>点击查看终端输出示例与批量文件格式（v0.2.1）</summary>
+<summary>点击查看终端输出示例与批量文件格式（v0.2.2）</summary>
 
 `proxies.txt` 示例：
 

@@ -44,26 +44,53 @@
 Run directly with `npx` without cloning:
 
 ```bash
-npx @anbowork/proxy-check-cli --proxy socks5://user:pass@198.51.100.10:1080
+npx @anbowork/proxy-check-cli \
+  -p "socks5://user:pass@198.51.100.10:1080"
 ```
 
 Batch-check from a file, compare with direct baseline, sort by latency, and export healthy proxies:
 
 ```bash
-npx @anbowork/proxy-check-cli --file proxies.txt --direct --sort latency --export-ok ok.txt
+npx @anbowork/proxy-check-cli -f proxies.txt \
+  --direct --sort latency --export-ok ok.txt
 ```
 
 Pipe via STDIN and emit structured JSON:
 
 ```bash
-cat proxies.txt | npx @anbowork/proxy-check-cli --concurrency 10 --retries 1 --json
+cat proxies.txt | npx @anbowork/proxy-check-cli \
+  --concurrency 10 --retries 1 --json
 ```
 
 Or install globally:
 
 ```bash
 npm install -g @anbowork/proxy-check-cli
-proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
+proxy-check -p "http://user:pass@198.51.100.10:8080" --direct
+```
+
+---
+
+## Programmatic API
+
+Import `@anbowork/proxy-check-cli` directly as a zero-dependency ESM library in health checks or CI scripts:
+
+```js
+import {
+  parseProxySpec,
+  checkProxy,
+  computeLatencyStats
+} from "@anbowork/proxy-check-cli";
+
+const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
+const res = await checkProxy(spec, { timeoutMs: 5000, retries: 1 });
+
+console.log({
+  ok: res.ok,
+  ip: res.ip,
+  ipType: res.ipType, // "isp" | "hosting" | "unknown"
+  stats: computeLatencyStats([res])
+});
 ```
 
 ---
@@ -96,7 +123,7 @@ proxy-check --proxy http://user:pass@198.51.100.10:8080 --direct
 - `--no-color` — Disable ANSI color output (auto-disabled in pipes / `NO_COLOR`)
 
 <details>
-<summary>View example terminal output & batch file format (v0.2.1)</summary>
+<summary>View example terminal output & batch file format (v0.2.2)</summary>
 
 Example `proxies.txt`:
 
