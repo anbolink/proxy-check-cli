@@ -8,7 +8,7 @@
     ".": "./src/index.mjs"
   },
   "bin": {
-    "proxy-check": "./bin/proxy-check.mjs"
+    "proxy-check": "bin/proxy-check.mjs"
   },
   "files": [
     "bin/",
