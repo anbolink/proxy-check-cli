@@ -1,34 +1,49 @@
+<div align="center">
+
 # proxy-check-cli
 
-One command to check if your IP is real residential broadband and whether Claude, OpenAI, or Gemini work on it. Zero dependencies.
+**One command to check if your IP is real residential broadband and whether Claude, OpenAI, or Gemini work on it. Zero dependencies.**
 
-[![npm](https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A)](https://www.npmjs.com/package/@anbowork/proxy-check-cli)
-![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A)
-![Zero deps](https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A)
-![MIT](https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A)
+<p>
+  <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/dm/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm downloads" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
+  <img src="https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
+</p>
 
-[简体中文](https://github.com/anbolink/proxy-check-cli/blob/main/README.md) · **English** · [Online Tool](https://www.anbolink.com/tools/proxy-check-cli)
-
----
+<p>
+  <a href="https://github.com/anbolink/proxy-check-cli/blob/main/README.md">简体中文</a> ·
+  <strong>English</strong> ·
+  <a href="https://www.anbolink.com/tools/proxy-check-cli">Online Tool</a> ·
+  <a href="https://www.anbolink.com/proxy-ip">Residential IP</a>
+</p>
 
 ```bash
 npx @anbowork/proxy-check-cli
 ```
 
-```text
-Current IP · Direct  [S · 100/100]
-──────────────────────────────────────────
-Grade        S · Clean Native Residential
-IP           73.15.1.1
-Location     US · Los Angeles · California
-ASN / ISP    AS7922 Comcast Cable Communications
-Category     Residential (Home Broadband)
-Origin       Native (RIR: US)
-Risk         0/100 (low)
-AI Unlock    ✓ OpenAI  ✓ Claude  ✓ Gemini  ✓ Grok  ✓ Cursor  (5/5)
-```
+<p>
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=4" alt="proxy-check-cli interactive terminal demo" width="860" />
+</p>
+
+</div>
 
 > Credentials never leave your machine. Passwords are always masked as `***` in terminal and JSON output.
+
+---
+
+## Why `proxy-check-cli`
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=4" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
+</p>
+
+- **Spot real home broadband instantly** — Combines ASN/ISP, rDNS, and RIPEstat RIR checks to distinguish native residential IPs from hosting datacenters with an `S–D` purity grade.
+- **AI & streaming unlocks in one pass** — Tests OpenAI, Claude, Gemini, Grok, and Cursor out of the box; pass `--media` for Netflix, YouTube, Disney+, TikTok, and Spotify.
+- **Zero deps · Local redaction** — No installs or web logins required. Scans local Clash / v2rayN / Surge ports and keeps all proxy credentials local, masked as `***`.
+
+---
 
 ## Common Commands
 
@@ -39,6 +54,16 @@ AI Unlock    ✓ OpenAI  ✓ Claude  ✓ Gemini  ✓ Grok  ✓ Cursor  (5/5)
 - **Test a proxy (redacted as `***`)**: `npx @anbowork/proxy-check-cli socks5://user:pass@ip:port`
 
 Tips: add `--media` for Netflix / YouTube / Disney+ / TikTok / Spotify; `--no-ai` to skip AI checks; `--direct` to bypass env proxy variables.
+
+---
+
+## Batch Residential & AI Filter Demo
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/scan-demo.gif?v=4" alt="proxy-check-cli batch residential and AI filter demo" width="860" />
+</p>
+
+---
 
 ## AI Agent Setup
 
@@ -158,4 +183,6 @@ const local = await scanLocalProxies();
 
 **Free Browser Tools**: [CLI Tool Page](https://www.anbolink.com/tools/proxy-check-cli) · [SOCKS5 Checker](https://www.anbolink.com/tools/socks5-proxy-test) · [HTTP Checker](https://www.anbolink.com/tools/http-proxy-test) · [DNS Leak](https://www.anbolink.com/tools/dns-leak) · [WebRTC Leak](https://www.anbolink.com/tools/webrtc-leak) · [ASN Lookup](https://www.anbolink.com/tools/asn-lookup) · [Residential IP](https://www.anbolink.com/proxy-ip)
 
-[MIT License](https://github.com/anbolink/proxy-check-cli/blob/main/LICENSE) · Maintained for [AnBoLink](https://www.anbolink.com)
+<div align="center">
+  <a href="https://github.com/anbolink/proxy-check-cli/blob/main/LICENSE">MIT License</a> · Maintained for <a href="https://www.anbolink.com">AnBoLink</a>
+</div>

@@ -1,34 +1,49 @@
+<div align="center">
+
 # proxy-check-cli
 
-一行命令测你的 IP 是不是真家宽、能不能用 Claude / OpenAI / Gemini。零依赖，打开终端就能跑。
+**一行命令测你的 IP 是不是真家宽、能不能用 Claude / OpenAI / Gemini，零依赖、打开终端就能跑**
 
-[![npm](https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A)](https://www.npmjs.com/package/@anbowork/proxy-check-cli)
-![Node >= 20](https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A)
-![Zero deps](https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A)
-![MIT](https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A)
+<p>
+  <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
+  <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/dm/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm downloads" /></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
+  <img src="https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
+</p>
 
-**简体中文** · [English](https://github.com/anbolink/proxy-check-cli/blob/main/README.en.md) · [在线工具页](https://www.anbolink.com/zh/tools/proxy-check-cli)
-
----
+<p>
+  <strong>简体中文</strong> ·
+  <a href="https://github.com/anbolink/proxy-check-cli/blob/main/README.en.md">English</a> ·
+  <a href="https://www.anbolink.com/zh/tools/proxy-check-cli">在线工具页</a> ·
+  <a href="https://www.anbolink.com/zh/proxy-ip">独享住宅 IP</a>
+</p>
 
 ```bash
 npx @anbowork/proxy-check-cli
 ```
 
-```text
-Current IP · Direct  [S · 100/100]
-──────────────────────────────────────────
-Grade        S · Clean Native Residential
-IP           73.15.1.1
-Location     US · Los Angeles · California
-ASN / ISP    AS7922 Comcast Cable Communications
-Category     Residential (Home Broadband)
-Origin       Native (RIR: US)
-Risk         0/100 (low)
-AI Unlock    ✓ OpenAI  ✓ Claude  ✓ Gemini  ✓ Grok  ✓ Cursor  (5/5)
-```
+<p>
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=4" alt="proxy-check-cli 本机家宽评级与 AI 解锁动态演示" width="860" />
+</p>
+
+</div>
 
 > 账密仅在本地握手，绝不上传；终端与 JSON 输出一律脱敏为 `***`。
+
+---
+
+## 为什么好用
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=4" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
+</p>
+
+- **真假家宽一眼看穿**：结合 ASN / ISP、rDNS 与 RIPEstat RIR 核验，输出原生 / 广播识别与 `S–D` 风险纯度评级。
+- **AI 与流媒体全覆盖**：一键检测 OpenAI / Claude / Gemini / Grok / Cursor 解锁状态，加 `--media` 同步测 Netflix / YouTube / Disney+ / TikTok / Spotify。
+- **零依赖 · 纯本地脱敏**：无需安装依赖或登录网页，支持 Clash / v2rayN / Surge 本机端口扫描，所有代理账密仅在本地握手并自动脱敏为 `***`。
+
+---
 
 ## 常用命令
 
@@ -39,6 +54,16 @@ AI Unlock    ✓ OpenAI  ✓ Claude  ✓ Gemini  ✓ Grok  ✓ Cursor  (5/5)
 - **测一条代理（账密本地握手，输出脱敏 `***`）**：`npx @anbowork/proxy-check-cli socks5://user:pass@ip:port`
 
 小技巧：加 `--media` 顺便测 Netflix / YouTube / Disney+ / TikTok / Spotify；加 `--no-ai` 跳过 AI 检测；加 `--direct` 绕过环境变量代理。
+
+---
+
+## 批量家宽与 AI 解锁筛选演示
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/scan-demo.gif?v=4" alt="proxy-check-cli 批量筛选真家宽与 AI 解锁代理动态演示" width="860" />
+</p>
+
+---
 
 ## AI 工具一键接入
 
@@ -158,4 +183,6 @@ const local = await scanLocalProxies();
 
 **免登录网页工具**：[命令行工具页](https://www.anbolink.com/zh/tools/proxy-check-cli) · [SOCKS5 检测](https://www.anbolink.com/zh/tools/socks5-proxy-test) · [HTTP 检测](https://www.anbolink.com/zh/tools/http-proxy-test) · [DNS 泄漏](https://www.anbolink.com/zh/tools/dns-leak) · [WebRTC 泄漏](https://www.anbolink.com/zh/tools/webrtc-leak) · [ASN 查询](https://www.anbolink.com/zh/tools/asn-lookup) · [独享住宅 IP](https://www.anbolink.com/zh/proxy-ip)
 
-[MIT License](https://github.com/anbolink/proxy-check-cli/blob/main/LICENSE) · Maintained for [AnBoLink](https://www.anbolink.com)
+<div align="center">
+  <a href="https://github.com/anbolink/proxy-check-cli/blob/main/LICENSE">MIT License</a> · Maintained for <a href="https://www.anbolink.com">AnBoLink</a>
+</div>
