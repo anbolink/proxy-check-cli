@@ -22,10 +22,55 @@ export const AI_SERVICES = {
     label: "Grok/xAI",
     url: "https://api.x.ai/v1/models"
   },
+  muse: {
+    key: "muse",
+    label: "Meta Muse",
+    url: "https://api.meta.ai/v1/models"
+  },
   cursor: {
     key: "cursor",
     label: "Cursor",
     url: "https://api2.cursor.sh/"
+  },
+  "grok-web": {
+    key: "grok-web",
+    label: "Grok Web",
+    url: "https://grok.com/"
+  },
+  "muse-web": {
+    key: "muse-web",
+    label: "Muse Web",
+    url: "https://www.meta.ai/"
+  },
+  copilot: {
+    key: "copilot",
+    label: "GitHub Copilot",
+    url: "https://api.githubcopilot.com/_ping"
+  },
+  windsurf: {
+    key: "windsurf",
+    label: "Windsurf",
+    url: "https://server.codeium.com/"
+  },
+  mistral: {
+    key: "mistral",
+    label: "Mistral",
+    url: "https://api.mistral.ai/v1/models"
+  },
+  openrouter: {
+    key: "openrouter",
+    label: "OpenRouter",
+    url: "https://openrouter.ai/api/v1/models"
+  },
+  groq: {
+    key: "groq",
+    label: "Groq",
+    url: "https://api.groq.com/openai/v1/models"
+  },
+  cohere: {
+    key: "cohere",
+    label: "Cohere",
+    url: "https://api.cohere.com/v2/models"
   },
   deepseek: {
     key: "deepseek",
@@ -54,7 +99,32 @@ export const AI_SERVICES = {
   }
 };
 
-export const DEFAULT_AI_SERVICES = ["openai", "claude", "gemini", "grok", "cursor"];
+export const AI_SERVICE_ALIASES = {
+  xai: "grok",
+  x: "grok",
+  twitter: "grok",
+  meta: "muse",
+  "meta-ai": "muse",
+  "meta-muse": "muse",
+  "muse-spark": "muse",
+  "muse-wonder": "muse",
+  fb: "muse",
+  llama: "muse",
+  anthropic: "claude",
+  "claude-code": "claude",
+  google: "gemini",
+  "google-ai": "gemini",
+  gpt: "openai",
+  codex: "openai",
+  "github-copilot": "copilot",
+  codeium: "windsurf",
+  pplx: "perplexity",
+  or: "openrouter",
+  hf: "huggingface",
+  gh: "github"
+};
+
+export const DEFAULT_AI_SERVICES = ["openai", "claude", "gemini", "grok", "muse", "cursor"];
 
 /**
  * Parse a comma-separated AI service list (or "default" / "all").
@@ -77,10 +147,11 @@ export function parseAiServicesArg(raw) {
     return [...DEFAULT_AI_SERVICES];
   }
   const deduped = [];
-  for (const key of items) {
+  for (const rawKey of items) {
+    const key = AI_SERVICE_ALIASES[rawKey] || rawKey;
     if (!Object.prototype.hasOwnProperty.call(AI_SERVICES, key)) {
       throw new Error(
-        `Unknown AI service "${key}" (supported: ${Object.keys(AI_SERVICES).join(", ")}, or all)`
+        `Unknown AI service "${rawKey}" (supported: ${Object.keys(AI_SERVICES).join(", ")}, or all)`
       );
     }
     if (!deduped.includes(key)) {
@@ -179,7 +250,16 @@ export function evaluateAiResponse(serviceKey, { statusCode, headers = {}, body 
     if (statusCode === 403) {
       return { ok: false, status: "blocked", detail: "Blocked (403)" };
     }
-  } else if (serviceKey === "grok" || serviceKey === "deepseek" || serviceKey === "huggingface") {
+  } else if (
+    serviceKey === "grok" ||
+    serviceKey === "muse" ||
+    serviceKey === "mistral" ||
+    serviceKey === "openrouter" ||
+    serviceKey === "groq" ||
+    serviceKey === "cohere" ||
+    serviceKey === "deepseek" ||
+    serviceKey === "huggingface"
+  ) {
     if (statusCode === 200 || statusCode === 401) {
       return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
     }
@@ -188,21 +268,19 @@ export function evaluateAiResponse(serviceKey, { statusCode, headers = {}, body 
         ? { ok: false, status: "geo_blocked", detail: "Geo-blocked (403)" }
         : { ok: false, status: "blocked", detail: "Blocked (403)" };
     }
-  } else if (serviceKey === "cursor") {
-    if (statusCode === 200 || statusCode === 401 || statusCode === 404) {
+  } else if (serviceKey === "cursor" || serviceKey === "copilot" || serviceKey === "windsurf") {
+    if (statusCode === 200 || statusCode === 204 || statusCode === 401 || statusCode === 404) {
       return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
     }
     if (statusCode === 403) {
       return { ok: false, status: "blocked", detail: "Blocked (403)" };
     }
-  } else if (serviceKey === "perplexity") {
-    if ([200, 301, 302, 307, 308].includes(statusCode)) {
-      return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
-    }
-    if (statusCode === 403) {
-      return { ok: false, status: "blocked", detail: "Blocked (403)" };
-    }
-  } else if (serviceKey === "chatgpt") {
+  } else if (
+    serviceKey === "chatgpt" ||
+    serviceKey === "grok-web" ||
+    serviceKey === "muse-web" ||
+    serviceKey === "perplexity"
+  ) {
     if ([200, 301, 302, 307, 308].includes(statusCode)) {
       return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
     }
@@ -316,7 +394,7 @@ export async function checkAiService({
     const remaining = Math.max(500, timeoutMs - (Date.now() - startedAt));
     const resp = await requestThroughSocket(socket, urlObj, remaining, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.2)"
+        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.3)"
       },
       tlsOptions: tlsOptions || undefined
     });

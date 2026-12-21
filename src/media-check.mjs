@@ -218,7 +218,7 @@ export async function checkMediaService({
     const remaining = Math.max(500, timeoutMs - (Date.now() - startedAt));
     const resp = await requestThroughSocket(socket, urlObj, remaining, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.2)"
+        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.3)"
       },
       tlsOptions: tlsOptions || undefined
     });

@@ -109,7 +109,7 @@ export const MCP_TOOLS = [
   {
     name: "check_ai_access",
     description:
-      "Check direct or proxied reachability and unlock status for mainstream AI platforms (OpenAI, Claude, Gemini, Grok, Cursor, DeepSeek, Perplexity, GitHub, HuggingFace) and custom URLs, detecting geo-blocks and Cloudflare challenges.",
+      "Check direct or proxied reachability and unlock status for mainstream overseas AI platforms (OpenAI, Claude, Gemini, Grok/xAI, Meta Muse, Cursor, GitHub Copilot, Windsurf, Mistral, OpenRouter, Groq, Cohere, DeepSeek, Perplexity, GitHub, HuggingFace, ChatGPT Web, Grok Web, Muse Web) and custom URLs, detecting geo-blocks and Cloudflare challenges.",
     inputSchema: {
       type: "object",
       properties: {

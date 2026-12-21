@@ -2,7 +2,7 @@
 
 # proxy-check-cli
 
-**一行命令测你的 IP 是不是真家宽、能不能用 Claude / OpenAI / Gemini，零依赖、打开终端就能跑**
+**一行命令测你的 IP 是不是真家宽、能不能用 Claude / OpenAI / Gemini / Grok / Meta Muse，零依赖、打开终端就能跑**
 
 <p>
   <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
@@ -24,7 +24,7 @@ npx @anbowork/proxy-check-cli
 ```
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=4" alt="proxy-check-cli 本机家宽评级与 AI 解锁动态演示" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=5" alt="proxy-check-cli 本机家宽评级与 AI 解锁动态演示" width="860" />
 </p>
 
 </div>
@@ -36,11 +36,11 @@ npx @anbowork/proxy-check-cli
 ## 为什么好用
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=4" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=5" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
 </p>
 
 - **真假家宽一眼看穿**：结合 ASN / ISP、rDNS 与 RIPEstat RIR 核验，输出原生 / 广播识别与 `S–D` 风险纯度评级。
-- **AI 与流媒体全覆盖**：一键检测 OpenAI / Claude / Gemini / Grok / Cursor 解锁状态，加 `--media` 同步测 Netflix / YouTube / Disney+ / TikTok / Spotify。
+- **AI 与流媒体全覆盖**：默认检测 OpenAI / Claude / Gemini / Grok (xAI) / Meta Muse / Cursor，加 `--ai all` 覆盖 **19 个主流海外 AI 平台**（含 `grok-web`、`muse-web`、`copilot`、`windsurf`、`mistral`、`openrouter`、`groq`、`cohere` 等），加 `--media` 同步测 Netflix / YouTube / Disney+ / TikTok / Spotify。
 - **零依赖 · 纯本地脱敏**：无需安装依赖或登录网页，支持 Clash / v2rayN / Surge 本机端口扫描，所有代理账密仅在本地握手并自动脱敏为 `***`。
 
 ---
@@ -60,7 +60,7 @@ npx @anbowork/proxy-check-cli
 ## 批量家宽与 AI 解锁筛选演示
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/scan-demo.gif?v=4" alt="proxy-check-cli 批量筛选真家宽与 AI 解锁代理动态演示" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/scan-demo.gif?v=5" alt="proxy-check-cli 批量筛选真家宽与 AI 解锁代理动态演示" width="860" />
 </p>
 
 ---
@@ -135,7 +135,7 @@ const local = await scanLocalProxies();
 - `proxy-check` / `me` — 检测本机 IP、评级、AI 解锁与双栈一致性
 - `scan` — 扫描本机 Clash / v2rayN / sing-box / Surge 端口对比直连
 - `<ip>` / `ip <ip...>` — 查询指定 IPv4/IPv6 的住宅/原生/风险与评级
-- `ai [list]` — 仅测 AI 解锁（支持 `all`、`chatgpt` 或逗号分隔）
+- `ai [list]` — 仅测 AI 解锁（支持 `all`、别名 `xai`/`meta`/`muse-spark` 或逗号分隔）
 - `media [list]` — 仅测流媒体解锁（Netflix / YouTube / Disney+ / TikTok / Spotify）
 - `mcp` — 启动零依赖 stdio MCP Server
 
@@ -155,7 +155,7 @@ const local = await scanLocalProxies();
 
 - `--direct` — 绕过环境变量代理直连检测，或附带直连基线对照
 - `--deep` — 开启 rDNS（PTR）与 RIPEstat RIR 原生 IP 核验
-- `--ai [services]` — 检测 AI 解锁（默认 `openai,claude,gemini,grok,cursor`，或 `all`）
+- `--ai [services]` — 检测 AI 解锁（默认 `openai,claude,gemini,grok,muse,cursor`；`all` 覆盖 19 个主流海外 AI）
 - `--probe-url <url>` — 追加自定义 HTTP/HTTPS 探测地址
 - `--check-rotation` — 二次探测区分静态（`static`）与轮换（`rotating`）IP
 - `--provider <name>` — `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo`

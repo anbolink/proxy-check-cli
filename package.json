@@ -1,7 +1,7 @@
 {
   "name": "@anbowork/proxy-check-cli",
-  "version": "0.4.2",
-  "description": "零依赖 Node.js 代理与住宅/家宽 IP 检测 CLI + MCP Server：支持 SOCKS5/SOCKS4/SOCKS4a/HTTP/HTTPS 代理验证、住宅家宽/原生 IP/风险纯度识别、OpenAI/Claude/Gemini/Cursor AI 解锁检测与智能筛选导出。",
+  "version": "0.4.3",
+  "description": "零依赖 Node.js 代理与住宅/家宽 IP 检测 CLI + MCP Server：支持 SOCKS5/SOCKS4/SOCKS4a/HTTP/HTTPS 代理验证、住宅家宽/原生 IP/风险纯度识别、OpenAI/Claude/Gemini/Grok/Meta Muse/Cursor 等 19 个主流海外 AI 解锁检测与智能筛选导出。",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
@@ -39,6 +39,13 @@
     "openai",
     "claude",
     "gemini",
+    "grok",
+    "xai",
+    "muse",
+    "meta-muse",
+    "copilot",
+    "mistral",
+    "openrouter",
     "mcp",
     "mcp-server",
     "networking",

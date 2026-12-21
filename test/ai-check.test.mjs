@@ -12,9 +12,17 @@ import { openDirectTcp, requestThroughSocket } from "../src/http-client.mjs";
 
 describe("ai-check argument parsing & response signatures", () => {
   it("parses default, all, and custom AI service lists", () => {
-    assert.deepEqual(parseAiServicesArg(undefined), ["openai", "claude", "gemini", "grok", "cursor"]);
-    assert.ok(parseAiServicesArg("all").includes("deepseek"));
+    assert.deepEqual(parseAiServicesArg(undefined), ["openai", "claude", "gemini", "grok", "muse", "cursor"]);
+    const allServices = parseAiServicesArg("all");
+    assert.ok(allServices.includes("deepseek"));
+    assert.ok(allServices.includes("muse"));
+    assert.ok(allServices.includes("grok-web"));
+    assert.ok(allServices.includes("muse-web"));
+    assert.ok(allServices.includes("copilot"));
+    assert.ok(allServices.includes("mistral"));
+    assert.ok(allServices.includes("openrouter"));
     assert.deepEqual(parseAiServicesArg("openai,claude,openai"), ["openai", "claude"]);
+    assert.deepEqual(parseAiServicesArg("xai,meta,muse-spark"), ["grok", "muse"]);
     assert.throws(() => parseAiServicesArg("openai,nonexistent"), /Unknown AI service/i);
   });
 
@@ -70,6 +78,17 @@ describe("ai-check argument parsing & response signatures", () => {
       }).status,
       "rate_limited"
     );
+    assert.equal(evaluateAiResponse("muse", { statusCode: 401 }).ok, true);
+    assert.equal(
+      evaluateAiResponse("muse", {
+        statusCode: 403,
+        body: '{"error":"not available in your country"}'
+      }).status,
+      "geo_blocked"
+    );
+    assert.equal(evaluateAiResponse("grok-web", { statusCode: 200 }).ok, true);
+    assert.equal(evaluateAiResponse("muse-web", { statusCode: 302 }).ok, true);
+    assert.equal(evaluateAiResponse("copilot", { statusCode: 200 }).ok, true);
   });
 });
 

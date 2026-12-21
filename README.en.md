@@ -2,7 +2,7 @@
 
 # proxy-check-cli
 
-**One command to check if your IP is real residential broadband and whether Claude, OpenAI, or Gemini work on it. Zero dependencies.**
+**One command to check if your IP is real residential broadband and whether Claude, OpenAI, Gemini, Grok, or Meta Muse work on it. Zero dependencies.**
 
 <p>
   <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
@@ -24,7 +24,7 @@ npx @anbowork/proxy-check-cli
 ```
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=4" alt="proxy-check-cli interactive terminal demo" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=5" alt="proxy-check-cli interactive terminal demo" width="860" />
 </p>
 
 </div>
@@ -36,11 +36,11 @@ npx @anbowork/proxy-check-cli
 ## Why `proxy-check-cli`
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=4" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=5" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
 </p>
 
 - **Spot real home broadband instantly** — Combines ASN/ISP, rDNS, and RIPEstat RIR checks to distinguish native residential IPs from hosting datacenters with an `S–D` purity grade.
-- **AI & streaming unlocks in one pass** — Tests OpenAI, Claude, Gemini, Grok, and Cursor out of the box; pass `--media` for Netflix, YouTube, Disney+, TikTok, and Spotify.
+- **AI & streaming unlocks in one pass** — Tests OpenAI, Claude, Gemini, Grok (xAI), Meta Muse, and Cursor out of the box; pass `--ai all` for **19 overseas AI platforms** (`grok-web`, `muse-web`, `copilot`, `windsurf`, `mistral`, `openrouter`, `groq`, `cohere`, etc.) or `--media` for Netflix, YouTube, Disney+, TikTok, and Spotify.
 - **Zero deps · Local redaction** — No installs or web logins required. Scans local Clash / v2rayN / Surge ports and keeps all proxy credentials local, masked as `***`.
 
 ---
@@ -60,7 +60,7 @@ Tips: add `--media` for Netflix / YouTube / Disney+ / TikTok / Spotify; `--no-ai
 ## Batch Residential & AI Filter Demo
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/scan-demo.gif?v=4" alt="proxy-check-cli batch residential and AI filter demo" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/scan-demo.gif?v=5" alt="proxy-check-cli batch residential and AI filter demo" width="860" />
 </p>
 
 ---
@@ -135,7 +135,7 @@ const local = await scanLocalProxies();
 - `proxy-check` / `me` — Check current IP, grade, AI unlocks & dual-stack egress
 - `scan` — Scan local Clash / v2rayN / sing-box / Surge ports vs direct
 - `<ip>` / `ip <ip...>` — Inspect IPv4/IPv6 residential/native/risk status & grade
-- `ai [list]` — Check AI unlocks only (`all`, `chatgpt`, or comma-separated)
+- `ai [list]` — Check AI unlocks only (`all`, aliases `xai`/`meta`/`muse-spark`, or comma-separated)
 - `media [list]` — Check streaming unlocks (Netflix, YouTube, Disney+, TikTok, Spotify)
 - `mcp` — Start zero-dependency stdio MCP server
 
@@ -155,7 +155,7 @@ const local = await scanLocalProxies();
 
 - `--direct` — Bypass env proxy or add a direct baseline check
 - `--deep` — Enable rDNS (PTR) + RIPEstat RIR native-origin check
-- `--ai [services]` — Test AI platforms (default: `openai,claude,gemini,grok,cursor`, or `all`)
+- `--ai [services]` — Test AI platforms (default: `openai,claude,gemini,grok,muse,cursor`; `all` for 19 platforms)
 - `--probe-url <url>` — Probe a custom HTTP/HTTPS URL
 - `--check-rotation` — Probe twice to detect `static` vs `rotating` IPs
 - `--provider <name>` — `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo`

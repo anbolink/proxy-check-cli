@@ -26,6 +26,7 @@ export {
 } from "./ip-intel.mjs";
 export {
   AI_SERVICES,
+  AI_SERVICE_ALIASES,
   DEFAULT_AI_SERVICES,
   checkAiAccess,
   checkAiService,

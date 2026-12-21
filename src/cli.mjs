@@ -3,6 +3,7 @@ import net from "node:net";
 import { createRequire } from "node:module";
 import {
   AI_SERVICES,
+  AI_SERVICE_ALIASES,
   checkAiAccess,
   DEFAULT_AI_SERVICES,
   parseAiServicesArg
@@ -70,7 +71,22 @@ function looksLikeServiceList(token, registry) {
 }
 
 function looksLikeAiServiceList(token) {
-  return looksLikeServiceList(token, AI_SERVICES);
+  if (!token || token.startsWith("-") || token.includes("://") || token.includes("/") || net.isIP(token) !== 0) {
+    return false;
+  }
+  const lower = token.toLowerCase();
+  if (lower === "all" || lower === "default") {
+    return true;
+  }
+  const parts = lower.split(",").map((s) => s.trim()).filter(Boolean);
+  return (
+    parts.length > 0 &&
+    parts.every(
+      (p) =>
+        Object.prototype.hasOwnProperty.call(AI_SERVICES, p) ||
+        Object.prototype.hasOwnProperty.call(AI_SERVICE_ALIASES, p)
+    )
+  );
 }
 
 function looksLikeMediaServiceList(token) {
