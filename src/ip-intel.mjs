@@ -767,7 +767,7 @@ export async function lookupRirCountry(
   try {
     const url = `${rirEndpointBase}${encodeURIComponent(ip)}`;
     const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.3" },
+      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.4" },
       signal: AbortSignal.timeout(timeoutMs)
     });
     if (!res.ok) return null;
@@ -958,7 +958,7 @@ export async function checkIp(ip, options = {}) {
   for (const candidate of candidates) {
     try {
       const res = await fetch(candidate.url, {
-        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.3" },
+        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.4" },
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (!res.ok) {

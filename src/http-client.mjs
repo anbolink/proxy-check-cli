@@ -183,7 +183,7 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000, reqOption
     const sendRequest = () => {
       const mergedHeaders = {
         Host: urlObj.host,
-        "User-Agent": "anbolink-proxy-check/0.4.3",
+        "User-Agent": "anbolink-proxy-check/0.4.4",
         Accept: "application/json, text/html;q=0.9, */*;q=0.8",
         "Accept-Encoding": "identity",
         Connection: "close",

@@ -1,0 +1,34 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.anbolink/proxy-check-cli",
+  "title": "AnBo Network Tools & Proxy Check",
+  "description": "Check residential/native IP grades, 19 overseas AI unlocks (ChatGPT, Claude, Gemini, Grok, Meta Muse), DNS/domain health & HTTP/SOCKS5 proxies.",
+  "version": "0.4.4",
+  "websiteUrl": "https://www.anbolink.com/tools/proxy-check-cli",
+  "repository": {
+    "url": "https://github.com/anbolink/proxy-check-cli",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@anbowork/proxy-check-cli",
+      "version": "0.4.4",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://www.anbolink.com/api/mcp"
+    }
+  ]
+}
