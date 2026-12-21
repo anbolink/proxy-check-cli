@@ -32,13 +32,11 @@ AI Unlock    ✓ OpenAI  ✓ Claude  ✓ Gemini  ✓ Grok  ✓ Cursor  (5/5)
 
 ## Common Commands
 
-| Goal | Command |
-| --- | --- |
-| Check your IP + grade + AI unlocks | `npx @anbowork/proxy-check-cli` |
-| Mask IP for screenshot sharing | `npx @anbowork/proxy-check-cli --share` |
-| Scan local Clash / v2rayN / Surge ports | `npx @anbowork/proxy-check-cli scan` |
-| Check if any IP is residential | `npx @anbowork/proxy-check-cli 73.15.1.1` |
-| Test a proxy (redacted as `***`) | `npx @anbowork/proxy-check-cli socks5://user:pass@ip:port` |
+- **Check your IP + grade + AI unlocks**: `npx @anbowork/proxy-check-cli`
+- **Mask IP for screenshot sharing**: `npx @anbowork/proxy-check-cli --share`
+- **Scan local Clash / v2rayN / Surge ports**: `npx @anbowork/proxy-check-cli scan`
+- **Check if any IP is residential**: `npx @anbowork/proxy-check-cli 73.15.1.1`
+- **Test a proxy (redacted as `***`)**: `npx @anbowork/proxy-check-cli socks5://user:pass@ip:port`
 
 Tips: add `--media` for Netflix / YouTube / Disney+ / TikTok / Spotify; `--no-ai` to skip AI checks; `--direct` to bypass env proxy variables.
 
@@ -67,7 +65,8 @@ npx @anbowork/proxy-check-cli -f proxies.txt \
 Or pipe from STDIN:
 
 ```bash
-cat proxies.txt | npx @anbowork/proxy-check-cli --only-residential --sort latency
+cat proxies.txt | npx @anbowork/proxy-check-cli \
+  --only-residential --sort latency
 ```
 
 ### MCP Server Config
@@ -88,10 +87,16 @@ Tools: `check_ip` (omit `ips` to inspect the current machine), `check_proxy`, `c
 ### Node.js API (ESM)
 
 ```js
-import { checkIp, checkProxy, scanLocalProxies, parseProxySpec } from "@anbowork/proxy-check-cli";
+import {
+  checkIp,
+  checkProxy,
+  scanLocalProxies,
+  parseProxySpec,
+} from "@anbowork/proxy-check-cli";
 
 const ip = await checkIp("73.15.1.1", { deep: true });
-const proxy = await checkProxy(parseProxySpec("socks5://user:pass@198.51.100.10:1080"), { deep: true });
+const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
+const proxy = await checkProxy(spec, { deep: true });
 const local = await scanLocalProxies();
 ```
 
@@ -100,37 +105,52 @@ const local = await scanLocalProxies();
 <details>
 <summary><strong>Full CLI Options Cheat-Sheet</strong></summary>
 
-| Group | Option | Description |
-| --- | --- | --- |
-| Subcommands | `proxy-check` / `me` | Check current IP, grade, AI unlocks & dual-stack egress |
-| | `scan` | Scan local Clash / v2rayN / sing-box / Surge ports vs direct |
-| | `<ip>` / `ip <ip...>` | Inspect IPv4/IPv6 residential/native/risk status & grade |
-| | `ai [list]` | Check AI unlocks only (`all`, `chatgpt`, or comma-separated) |
-| | `media [list]` | Check streaming unlocks (Netflix, YouTube, Disney+, TikTok, Spotify) |
-| | `mcp` | Start zero-dependency stdio MCP server |
-| Share | `--share` / `--mask-ip` | Mask IPs as `a.b.*.*`; `--share` hides rDNS/local DNS and adds footer |
-| | `--no-ai` | Skip default AI probes in self-check / `scan` mode |
-| | `--media [list]` | Attach streaming unlock probes |
-| Input | `-p, --proxy <spec>` | Proxy spec (repeatable; `-p` is optional) |
-| | `-f, --file <path>` | Read proxy list from file or `-` for STDIN |
-| | `-t, --type <proto>` | Default protocol: `socks5` / `socks4` / `socks4a` / `http` / `https` |
-| Probe | `--direct` | Bypass env proxy or add a direct baseline check |
-| | `--deep` | Enable rDNS (PTR) + RIPEstat RIR native-origin check |
-| | `--ai [services]` | Test AI platforms (default: `openai,claude,gemini,grok,cursor`, or `all`) |
-| | `--probe-url <url>` | Probe a custom HTTP/HTTPS URL |
-| | `--check-rotation` | Probe twice to detect `static` vs `rotating` IPs |
-| | `--provider <name>` | `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo` |
-| | `--endpoint <url>` | Custom IP/ASN JSON endpoint |
-| | `--target <host:port>` | Raw tunnel handshake test only |
-| Filter & Export | `--only-residential` / `--only-home` | Keep only residential / home broadband IPs |
-| | `--only-native` / `--clean-only` | Keep only native IPs / low-risk IPs (`risk <= 30`) |
-| | `--ip-type <list>` / `--max-risk <n>` | Filter by category or max risk score |
-| | `--country <codes>` / `--max-latency <ms>` | Filter by country code or max latency |
-| | `--require-ai <list>` | Require listed AI services to pass |
-| | `--sort <mode>` | Sort by `latency`, `risk`, or `status` |
-| | `--export-ok <path>` / `--export-format <fmt>` | Export as `url`, `hostport`, `json`, or `csv` |
-| | `--json` / `--jsonl` | Output JSON or JSONL |
-| Other | `--retries <n>` / `--timeout <ms>` / `-c <n>` | Retries, timeout in ms, concurrency |
+#### Subcommands
+
+- `proxy-check` / `me` — Check current IP, grade, AI unlocks & dual-stack egress
+- `scan` — Scan local Clash / v2rayN / sing-box / Surge ports vs direct
+- `<ip>` / `ip <ip...>` — Inspect IPv4/IPv6 residential/native/risk status & grade
+- `ai [list]` — Check AI unlocks only (`all`, `chatgpt`, or comma-separated)
+- `media [list]` — Check streaming unlocks (Netflix, YouTube, Disney+, TikTok, Spotify)
+- `mcp` — Start zero-dependency stdio MCP server
+
+#### Share
+
+- `--share` / `--mask-ip` — Mask IPs as `a.b.*.*`; `--share` hides rDNS/local DNS and adds footer
+- `--no-ai` — Skip default AI probes in self-check / `scan` mode
+- `--media [list]` — Attach streaming unlock probes
+
+#### Input
+
+- `-p, --proxy <spec>` — Proxy spec (repeatable; `-p` is optional)
+- `-f, --file <path>` — Read proxy list from file or `-` for STDIN
+- `-t, --type <proto>` — Default protocol: `socks5` / `socks4` / `socks4a` / `http` / `https`
+
+#### Probe
+
+- `--direct` — Bypass env proxy or add a direct baseline check
+- `--deep` — Enable rDNS (PTR) + RIPEstat RIR native-origin check
+- `--ai [services]` — Test AI platforms (default: `openai,claude,gemini,grok,cursor`, or `all`)
+- `--probe-url <url>` — Probe a custom HTTP/HTTPS URL
+- `--check-rotation` — Probe twice to detect `static` vs `rotating` IPs
+- `--provider <name>` — `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo`
+- `--endpoint <url>` — Custom IP/ASN JSON endpoint
+- `--target <host:port>` — Raw tunnel handshake test only
+
+#### Filter & Export
+
+- `--only-residential` / `--only-home` — Keep only residential / home broadband IPs
+- `--only-native` / `--clean-only` — Keep only native IPs / low-risk IPs (`risk <= 30`)
+- `--ip-type <list>` / `--max-risk <n>` — Filter by category or max risk score
+- `--country <codes>` / `--max-latency <ms>` — Filter by country code or max latency
+- `--require-ai <list>` — Require listed AI services to pass
+- `--sort <mode>` — Sort by `latency`, `risk`, or `status`
+- `--export-ok <path>` / `--export-format <fmt>` — Export as `url`, `hostport`, `json`, or `csv`
+- `--json` / `--jsonl` — Output JSON or JSONL
+
+#### Other
+
+- `--retries <n>` / `--timeout <ms>` / `-c <n>` — Retries, timeout in ms, concurrency
 
 </details>
 
