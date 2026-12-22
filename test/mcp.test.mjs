@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createMcpHandler, MCP_TOOLS } from "../src/index.mjs";
 
-const CLI_BIN_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../bin/proxy-check.mjs");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLI_BIN_PATH = path.resolve(__dirname, "../bin/proxy-check.mjs");
+const PKG_PATH = path.resolve(__dirname, "../package.json");
+const SERVER_JSON_PATH = path.resolve(__dirname, "../server.json");
 
 describe("MCP server JSON-RPC 2.0 handler", () => {
   it("handles initialize, ping, notifications, tools/list, and unknown methods", async () => {
@@ -13,8 +17,19 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
 
     const initRes = await handle({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
     assert.equal(initRes.id, 1);
+    assert.equal(initRes.result.protocolVersion, "2025-03-26");
     assert.equal(initRes.result.serverInfo.name, "proxy-check-cli");
     assert.ok(initRes.result.capabilities.tools);
+    assert.equal(typeof initRes.result.instructions, "string");
+    assert.ok(initRes.result.instructions.length > 0);
+
+    const legacyInitRes = await handle({
+      jsonrpc: "2.0",
+      id: 11,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05" }
+    });
+    assert.equal(legacyInitRes.result.protocolVersion, "2024-11-05");
 
     const notifRes = await handle({ jsonrpc: "2.0", method: "notifications/initialized" });
     assert.equal(notifRes, null);
@@ -28,9 +43,45 @@ describe("MCP server JSON-RPC 2.0 handler", () => {
       listRes.result.tools.map((t) => t.name),
       ["check_ip", "check_proxy", "check_ai_access", "filter_proxies", "scan_local_proxies"]
     );
+    for (const tool of listRes.result.tools) {
+      assert.ok(tool.annotations, `Missing annotations on ${tool.name}`);
+      assert.equal(typeof tool.annotations.title, "string");
+      assert.ok(tool.annotations.title.length > 0);
+      assert.equal(tool.annotations.readOnlyHint, true);
+      assert.equal(tool.annotations.destructiveHint, false);
+      assert.equal(tool.annotations.idempotentHint, true);
+      assert.equal(tool.annotations.openWorldHint, true);
+    }
 
     const unknownRes = await handle({ jsonrpc: "2.0", id: 4, method: "unknown/method" });
     assert.equal(unknownRes.error.code, -32601);
+  });
+
+  it("keeps server.json aligned with package.json and MCP Registry schema constraints", () => {
+    const pkg = JSON.parse(fs.readFileSync(PKG_PATH, "utf8"));
+    const server = JSON.parse(fs.readFileSync(SERVER_JSON_PATH, "utf8"));
+    const validMimeTypes = new Set([
+      "image/png",
+      "image/jpeg",
+      "image/jpg",
+      "image/svg+xml",
+      "image/webp"
+    ]);
+
+    assert.equal(server.version, pkg.version);
+    assert.equal(server.packages[0].version, pkg.version);
+    assert.ok(server.description.length <= 100);
+    assert.ok(Array.isArray(server.icons) && server.icons.length >= 1);
+    for (const icon of server.icons) {
+      assert.equal(typeof icon.src, "string");
+      assert.ok(icon.src.startsWith("https://"));
+      assert.ok(icon.src.length <= 255);
+      assert.ok(validMimeTypes.has(icon.mimeType));
+      assert.ok(Array.isArray(icon.sizes) && icon.sizes.length >= 1);
+      for (const size of icon.sizes) {
+        assert.match(size, /^(\d+x\d+|any)$/);
+      }
+    }
   });
 
   it("dispatches all 4 MCP tools cleanly and masks passwords", async () => {

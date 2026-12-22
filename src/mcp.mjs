@@ -13,11 +13,28 @@ import { scanLocalProxies } from "./scanner.mjs";
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json");
 
+const SUPPORTED_PROTOCOL_VERSIONS = ["2025-03-26", "2024-11-05"];
+
+function negotiateProtocolVersion(params) {
+  const requested = params?.protocolVersion;
+  if (typeof requested === "string" && SUPPORTED_PROTOCOL_VERSIONS.includes(requested)) {
+    return requested;
+  }
+  return SUPPORTED_PROTOCOL_VERSIONS[0];
+}
+
 export const MCP_TOOLS = [
   {
     name: "check_ip",
     description:
       "Inspect one or more IPv4/IPv6 addresses — or omit 'ips' to inspect the current machine's public IP — for residential / home broadband (家宽), mobile, datacenter, native vs broadcast origin, rDNS, ASN/ISP, and fraud risk score.",
+    annotations: {
+      title: "Check IP Residential & Risk Intelligence",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -48,6 +65,13 @@ export const MCP_TOOLS = [
     name: "check_proxy",
     description:
       "Test one or more proxies (SOCKS5, SOCKS4, SOCKS4a, HTTP, HTTPS) for connectivity, handshake/total latency, residential/home broadband classification, native IP check, risk score, IP rotation, and AI platform reachability. Passwords are always masked as ***.",
+    annotations: {
+      title: "Test Proxy Connectivity, IP Grade & AI Unlocks",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -110,6 +134,13 @@ export const MCP_TOOLS = [
     name: "check_ai_access",
     description:
       "Check direct or proxied reachability and unlock status for mainstream overseas AI platforms (OpenAI, Claude, Gemini, Grok/xAI, Meta Muse, Cursor, GitHub Copilot, Windsurf, Mistral, OpenRouter, Groq, Cohere, DeepSeek, Perplexity, GitHub, HuggingFace, ChatGPT Web, Grok Web, Muse Web) and custom URLs, detecting geo-blocks and Cloudflare challenges.",
+    annotations: {
+      title: "Check Overseas AI Platform Unlock Status",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -144,6 +175,13 @@ export const MCP_TOOLS = [
     name: "filter_proxies",
     description:
       "Batch-check and filter proxies by residential/home broadband (家宽), native IP, low risk/cleanliness, country codes, max latency, and required AI service reachability, returning ranked results (passwords masked as ***).",
+    annotations: {
+      title: "Batch Check & Filter Proxies by Criteria",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -219,6 +257,13 @@ export const MCP_TOOLS = [
     name: "scan_local_proxies",
     description:
       "Scan common local proxy ports (Clash, Mihomo, v2rayN, sing-box, Surge, ShadowsocksX-NG) and compare their egress IPs, residential/native grades, and AI/media unlocks against the direct baseline.",
+    annotations: {
+      title: "Scan Local Proxy Client Ports vs Direct IP",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true
+    },
     inputSchema: {
       type: "object",
       properties: {
@@ -449,12 +494,14 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
           jsonrpc: "2.0",
           id: msg.id,
           result: {
-            protocolVersion: "2024-11-05",
+            protocolVersion: negotiateProtocolVersion(msg.params),
             capabilities: { tools: {} },
             serverInfo: {
               name: "proxy-check-cli",
               version: pkg.version
-            }
+            },
+            instructions:
+              "Use these local tools to inspect IP residential/home-broadband purity and fraud risk, test SOCKS5/SOCKS4/HTTP/HTTPS proxies (passwords are always redacted), check overseas AI platform unlock status, batch-filter proxies, and scan local proxy client ports."
           }
         };
       }
