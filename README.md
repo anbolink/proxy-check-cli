@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
+  <a href="https://hub.docker.com/r/anbohq/proxy-check-cli"><img src="https://img.shields.io/docker/v/anbohq/proxy-check-cli?sort=semver&style=flat-square&color=0581FA&labelColor=0F172A&label=docker" alt="Docker Hub" /></a>
   <a href="https://mcptry.com/servers/io.github.anbolink/proxy-check-cli"><img src="https://mcptry.com/badge/io.github.anbolink/proxy-check-cli" alt="mcptry" /></a>
 </p>
 
@@ -43,6 +44,24 @@ npx @anbowork/proxy-check-cli
 - **真假家宽一眼看穿**：结合 ASN / ISP、rDNS 与 RIPEstat RIR 核验，输出原生 / 广播识别与 `S–D` 风险纯度评级。
 - **AI 与流媒体全覆盖**：默认检测 OpenAI / Claude / Gemini / Grok (xAI) / Meta Muse / Cursor，加 `--ai all` 覆盖 **19 个主流海外 AI 平台**（含 `grok-web`、`muse-web`、`copilot`、`windsurf`、`mistral`、`openrouter`、`groq`、`cohere` 等），加 `--media` 同步测 Netflix / YouTube / Disney+ / TikTok / Spotify。
 - **零依赖 · 纯本地脱敏**：无需安装依赖或登录网页，支持 Clash / v2rayN / Surge 本机端口扫描，所有代理账密仅在本地握手并自动脱敏为 `***`。
+
+---
+
+## 安装方式
+
+```bash
+# 免安装直接运行（Node.js >= 20）
+npx @anbowork/proxy-check-cli
+
+# Homebrew（macOS / Linux）
+brew install anbolink/tap/proxy-check
+
+# Docker（支持 linux/amd64 与 linux/arm64）
+docker run --rm anbohq/proxy-check-cli
+
+# 全局安装 npm 包
+npm i -g @anbowork/proxy-check-cli
+```
 
 ---
 
@@ -103,6 +122,19 @@ cat proxies.txt | npx @anbowork/proxy-check-cli \
     "proxy-check": {
       "command": "npx",
       "args": ["-y", "@anbowork/proxy-check-cli", "mcp"]
+    }
+  }
+}
+```
+
+也可以通过 Docker 运行 MCP Server（无需本地 Node 环境）：
+
+```json
+{
+  "mcpServers": {
+    "proxy-check": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "anbohq/proxy-check-cli", "mcp"]
     }
   }
 }

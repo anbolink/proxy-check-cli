@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/node-%3E%3D20-0581FA?style=flat-square&labelColor=0F172A" alt="Node.js >= 20" />
   <img src="https://img.shields.io/badge/dependencies-0-0581FA?style=flat-square&labelColor=0F172A" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
+  <a href="https://hub.docker.com/r/anbohq/proxy-check-cli"><img src="https://img.shields.io/docker/v/anbohq/proxy-check-cli?sort=semver&style=flat-square&color=0581FA&labelColor=0F172A&label=docker" alt="Docker Hub" /></a>
   <a href="https://mcptry.com/servers/io.github.anbolink/proxy-check-cli"><img src="https://mcptry.com/badge/io.github.anbolink/proxy-check-cli" alt="mcptry" /></a>
 </p>
 
@@ -43,6 +44,24 @@ npx @anbowork/proxy-check-cli
 - **Spot real home broadband instantly** — Combines ASN/ISP, rDNS, and RIPEstat RIR checks to distinguish native residential IPs from hosting datacenters with an `S–D` purity grade.
 - **AI & streaming unlocks in one pass** — Tests OpenAI, Claude, Gemini, Grok (xAI), Meta Muse, and Cursor out of the box; pass `--ai all` for **19 overseas AI platforms** (`grok-web`, `muse-web`, `copilot`, `windsurf`, `mistral`, `openrouter`, `groq`, `cohere`, etc.) or `--media` for Netflix, YouTube, Disney+, TikTok, and Spotify.
 - **Zero deps · Local redaction** — No installs or web logins required. Scans local Clash / v2rayN / Surge ports and keeps all proxy credentials local, masked as `***`.
+
+---
+
+## Install
+
+```bash
+# Run directly without installing (Node.js >= 20)
+npx @anbowork/proxy-check-cli
+
+# Homebrew (macOS / Linux)
+brew install anbolink/tap/proxy-check
+
+# Docker (linux/amd64 and linux/arm64)
+docker run --rm anbohq/proxy-check-cli
+
+# Global npm install
+npm i -g @anbowork/proxy-check-cli
+```
 
 ---
 
@@ -103,6 +122,19 @@ cat proxies.txt | npx @anbowork/proxy-check-cli \
     "proxy-check": {
       "command": "npx",
       "args": ["-y", "@anbowork/proxy-check-cli", "mcp"]
+    }
+  }
+}
+```
+
+Or run the MCP server via Docker (no local Node.js required):
+
+```json
+{
+  "mcpServers": {
+    "proxy-check": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "anbohq/proxy-check-cli", "mcp"]
     }
   }
 }
