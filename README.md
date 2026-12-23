@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
   <a href="https://hub.docker.com/r/anbohq/proxy-check-cli"><img src="https://img.shields.io/docker/v/anbohq/proxy-check-cli?sort=semver&style=flat-square&color=0581FA&labelColor=0F172A&label=docker" alt="Docker Hub" /></a>
   <a href="https://mcptry.com/servers/io.github.anbolink/proxy-check-cli"><img src="https://mcptry.com/badge/io.github.anbolink/proxy-check-cli" alt="mcptry" /></a>
+  <a href="https://glama.ai/mcp/servers/anbolink/proxy-check-cli"><img src="https://glama.ai/mcp/servers/anbolink/proxy-check-cli/badges/score.svg" alt="Glama MCP Server" /></a>
 </p>
 
 <p>
@@ -141,6 +142,8 @@ cat proxies.txt | npx @anbowork/proxy-check-cli \
 ```
 
 内置 5 个工具：`check_ip`（不传 `ips` 自动查本机）、`check_proxy`、`check_ai_access`、`filter_proxies`、`scan_local_proxies`。
+
+安装前也可以在 [Glama MCP 目录页](https://glama.ai/mcp/servers/anbolink/proxy-check-cli) 浏览全部工具定义、查看质量评分，或直接通过 [MCP Inspector](https://glama.ai/mcp/inspector) 在线测试。
 
 ### Node.js 调用（ESM）
 

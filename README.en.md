@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/license-MIT-0581FA?style=flat-square&labelColor=0F172A" alt="MIT License" />
   <a href="https://hub.docker.com/r/anbohq/proxy-check-cli"><img src="https://img.shields.io/docker/v/anbohq/proxy-check-cli?sort=semver&style=flat-square&color=0581FA&labelColor=0F172A&label=docker" alt="Docker Hub" /></a>
   <a href="https://mcptry.com/servers/io.github.anbolink/proxy-check-cli"><img src="https://mcptry.com/badge/io.github.anbolink/proxy-check-cli" alt="mcptry" /></a>
+  <a href="https://glama.ai/mcp/servers/anbolink/proxy-check-cli"><img src="https://glama.ai/mcp/servers/anbolink/proxy-check-cli/badges/score.svg" alt="Glama MCP Server" /></a>
 </p>
 
 <p>
@@ -141,6 +142,8 @@ Or run the MCP server via Docker (no local Node.js required):
 ```
 
 Tools: `check_ip` (omit `ips` to inspect the current machine), `check_proxy`, `check_ai_access`, `filter_proxies`, `scan_local_proxies`.
+
+You can also browse all tools, check the quality score on the [Glama MCP server listing](https://glama.ai/mcp/servers/anbolink/proxy-check-cli), or test the server online with [MCP Inspector](https://glama.ai/mcp/inspector) before installing.
 
 ### Node.js API (ESM)
 
