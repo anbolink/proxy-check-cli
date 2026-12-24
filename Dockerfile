@@ -1,6 +1,6 @@
 FROM node:22-alpine
 
-ARG VERSION=0.4.5
+ARG VERSION=0.4.6
 
 LABEL org.opencontainers.image.title="AnBo Proxy Check CLI & MCP Server" \
       org.opencontainers.image.description="Zero-dependency Node.js CLI and MCP server for proxy, residential IP, DNS leak, and AI platform unlock checks." \

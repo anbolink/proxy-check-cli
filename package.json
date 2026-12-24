@@ -1,6 +1,6 @@
 {
   "name": "@anbowork/proxy-check-cli",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "mcpName": "io.github.anbolink/proxy-check-cli",
   "description": "Zero-dependency Node.js CLI & MCP server for SOCKS5/HTTP proxy verification, residential/native IP grading, and unlock checks across 19 AI platforms (OpenAI, Claude, Gemini, Grok, Cursor).",
   "type": "module",

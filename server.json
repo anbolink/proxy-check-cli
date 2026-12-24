@@ -3,7 +3,7 @@
   "name": "io.github.anbolink/proxy-check-cli",
   "title": "AnBo Network Tools & Proxy Check",
   "description": "Check residential IP grades, AI unlocks (GPT/Claude/Gemini/Grok/Muse), DNS & HTTP/SOCKS5 proxies.",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "websiteUrl": "https://www.anbolink.com/tools/proxy-check-cli",
   "icons": [
     {
@@ -20,7 +20,7 @@
     {
       "registryType": "npm",
       "identifier": "@anbowork/proxy-check-cli",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "transport": {
         "type": "stdio"
       },
