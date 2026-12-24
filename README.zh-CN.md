@@ -39,7 +39,7 @@ npx @anbowork/proxy-check-cli
 ## 为什么好用
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=5" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream-zh.png?v=6" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
 </p>
 
 - **真假家宽一眼看穿**：结合 ASN / ISP、rDNS 与 RIPEstat RIR 核验，输出原生 / 广播识别与 `S–D` 风险纯度评级。

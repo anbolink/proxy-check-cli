@@ -39,7 +39,7 @@ npx @anbowork/proxy-check-cli
 ## Why `proxy-check-cli`
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=5" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=6" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
 </p>
 
 - **Spot real home broadband instantly** — Combines ASN/ISP, rDNS, and RIPEstat RIR checks to distinguish native residential IPs from hosting datacenters with an `S–D` purity grade.
