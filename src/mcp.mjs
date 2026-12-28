@@ -47,7 +47,7 @@ export const MCP_TOOLS = [
         provider: {
           type: "string",
           enum: SUPPORTED_PROVIDERS,
-          description: "IP intelligence provider (default: auto)."
+          description: "IP intelligence provider (default: anbolink, unified AnboVPN Ipregistry source)."
         },
         deep: {
           type: "boolean",
@@ -89,7 +89,7 @@ export const MCP_TOOLS = [
         provider: {
           type: "string",
           enum: SUPPORTED_PROVIDERS,
-          description: "IP intelligence provider (default: auto)."
+          description: "IP intelligence provider (default: anbolink, unified AnboVPN Ipregistry source)."
         },
         deep: {
           type: "boolean",
@@ -334,7 +334,7 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
       }
       if (!args.ips || args.ips.length === 0) {
         const res = await deps.checkDirect({
-          provider: args.provider || "auto",
+          provider: args.provider || "anbolink",
           deep: args.deep !== false,
           timeoutMs: args.timeoutMs ?? 8000
         });
@@ -345,7 +345,7 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
       }
       const results = await mapWithConcurrency(args.ips, 5, (ip) =>
         deps.checkIp(ip, {
-          provider: args.provider || "auto",
+          provider: args.provider || "anbolink",
           deep: args.deep !== false,
           timeoutMs: args.timeoutMs ?? 8000
         })
@@ -368,7 +368,7 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
 
       const results = await mapWithConcurrency(specs, concurrency, (spec) =>
         deps.checkProxy(spec, {
-          provider: args.provider || "auto",
+          provider: args.provider || "anbolink",
           deep: Boolean(args.deep),
           checkRotation: Boolean(args.checkRotation),
           aiServices,
@@ -418,7 +418,7 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
 
       const rawResults = await mapWithConcurrency(specs, concurrency, (spec) =>
         deps.checkProxy(spec, {
-          provider: "auto",
+          provider: "anbolink",
           deep,
           aiServices: requireAi,
           timeoutMs: args.timeoutMs ?? 8000
@@ -460,7 +460,7 @@ export function createMcpHandler({ toolDeps = {} } = {}) {
           : [];
       return deps.scanLocalProxies({
         checkOptions: {
-          provider: "auto",
+          provider: "anbolink",
           deep: true,
           aiServices,
           mediaServices,

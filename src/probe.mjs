@@ -70,7 +70,7 @@ function resolveProbeCandidates(options = {}) {
   if (options.endpoint && options.endpoint !== "auto") {
     return [{ provider: "custom", urlObj: buildProbeUrl(options.endpoint) }];
   }
-  return resolveProviderEndpoints(options.provider || "auto").map((entry) => ({
+  return resolveProviderEndpoints(options.provider || "anbolink").map((entry) => ({
     provider: entry.provider,
     urlObj: buildProbeUrl(entry.url)
   }));
@@ -79,13 +79,14 @@ function resolveProbeCandidates(options = {}) {
 async function enrichAndClassify(parsed, options, timeoutMs) {
   const intel = extractIpIntel(parsed);
   if ((options.deep || options.checkNative) && intel.ip) {
+    const rirBase = options.rirEndpointBase || DEFAULT_RIR_ENDPOINT_BASE;
     const [rdnsVal, rirVal] = await Promise.all([
       intel.rdns ? Promise.resolve(intel.rdns) : lookupRdns(intel.ip, Math.min(2000, timeoutMs)),
-      intel.rirCountry
+      intel.rirCountry || !rirBase
         ? Promise.resolve(intel.rirCountry)
         : lookupRirCountry(intel.ip, {
             timeoutMs: Math.min(3500, timeoutMs),
-            rirEndpointBase: options.rirEndpointBase || DEFAULT_RIR_ENDPOINT_BASE
+            rirEndpointBase: rirBase
           })
     ]);
     if (!intel.rdns && rdnsVal) intel.rdns = rdnsVal;
@@ -280,8 +281,13 @@ async function checkProxyOnce(proxySpec, options = {}) {
         throw new Error("Probe endpoint did not return valid JSON");
       }
 
-      if (parsed && (parsed.success === false || parsed.status === "fail")) {
-        throw new Error(parsed.message || "Probe endpoint reported lookup failure");
+      if (
+        parsed &&
+        (parsed.success === false ||
+          parsed.status === "fail" ||
+          (parsed.error && !parsed.purity && !parsed.countryCode && !parsed.country))
+      ) {
+        throw new Error(String(parsed.message || parsed.error || "Probe endpoint reported lookup failure"));
       }
 
       successData = {
@@ -484,8 +490,13 @@ export async function checkDirect(options = {}) {
       }
 
       const parsed = JSON.parse(resp.body);
-      if (parsed && (parsed.success === false || parsed.status === "fail")) {
-        throw new Error(parsed.message || "Probe endpoint reported lookup failure");
+      if (
+        parsed &&
+        (parsed.success === false ||
+          parsed.status === "fail" ||
+          (parsed.error && !parsed.purity && !parsed.countryCode && !parsed.country))
+      ) {
+        throw new Error(String(parsed.message || parsed.error || "Probe endpoint reported lookup failure"));
       }
 
       successData = { candidate, endpointUrl, resp, parsed };

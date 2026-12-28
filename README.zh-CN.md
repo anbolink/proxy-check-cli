@@ -194,7 +194,7 @@ const local = await scanLocalProxies();
 - `--ai [services]` — 检测 AI 解锁（默认 `openai,claude,gemini,grok,muse,cursor`；`all` 覆盖 19 个主流海外 AI）
 - `--probe-url <url>` — 追加自定义 HTTP/HTTPS 探测地址
 - `--check-rotation` — 二次探测区分静态（`static`）与轮换（`rotating`）IP
-- `--provider <name>` — `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo`
+- `--provider <name>` — `anbolink`（与 AnboVPN 官网 / Ipregistry 统一的单一数据源，默认）
 - `--endpoint <url>` — 自定义出口 IP JSON 接口
 - `--target <host:port>` — 仅测原始隧道握手
 

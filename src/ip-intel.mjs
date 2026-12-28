@@ -1,80 +1,40 @@
 import dns from "node:dns/promises";
 import net from "node:net";
 
-export const DEFAULT_ENDPOINT = "https://api.ipquery.io/?format=json";
-export const DEFAULT_RIR_ENDPOINT_BASE = "https://stat.ripe.net/data/rir-geo/data.json?resource=";
-
-const IP_API_FIELDS =
-  "status,message,country,countryCode,regionName,city,isp,org,as,asname,reverse,mobile,proxy,hosting,query";
+export const DEFAULT_ENDPOINT = "https://www.anbolink.com/ip?format=json";
+export const DEFAULT_RIR_ENDPOINT_BASE = null;
 
 export const PROVIDERS = {
-  ipquery: {
-    name: "ipquery",
-    selfUrl: () => "https://api.ipquery.io/?format=json",
-    ipUrl: (ip) => `https://api.ipquery.io/${encodeURIComponent(ip)}?format=json`
-  },
-  ipwho: {
-    name: "ipwho",
-    selfUrl: () => "https://ipwho.is/",
-    ipUrl: (ip) => `https://ipwho.is/${encodeURIComponent(ip)}`
-  },
-  "ip-api": {
-    name: "ip-api",
-    selfUrl: () => `http://ip-api.com/json/?fields=${IP_API_FIELDS}`,
-    ipUrl: (ip) => `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=${IP_API_FIELDS}`
-  },
-  ipapi: {
-    name: "ipapi",
-    selfUrl: () => {
-      const key = process.env.IPAPI_IS_KEY;
-      return key
-        ? `https://api.ipapi.is/?key=${encodeURIComponent(key)}`
-        : "https://api.ipapi.is/";
-    },
-    ipUrl: (ip) => {
-      const key = process.env.IPAPI_IS_KEY;
-      return key
-        ? `https://api.ipapi.is/?q=${encodeURIComponent(ip)}&key=${encodeURIComponent(key)}`
-        : `https://api.ipapi.is/?q=${encodeURIComponent(ip)}`;
-    }
-  },
-  ipinfo: {
-    name: "ipinfo",
-    selfUrl: () => {
-      const token = process.env.IPINFO_TOKEN;
-      return token
-        ? `https://ipinfo.io/json?token=${encodeURIComponent(token)}`
-        : "https://ipinfo.io/json";
-    },
-    ipUrl: (ip) => {
-      const token = process.env.IPINFO_TOKEN;
-      return token
-        ? `https://ipinfo.io/${encodeURIComponent(ip)}/json?token=${encodeURIComponent(token)}`
-        : `https://ipinfo.io/${encodeURIComponent(ip)}/json`;
-    }
+  anbolink: {
+    name: "anbolink",
+    selfUrl: () => "https://www.anbolink.com/ip?format=json",
+    ipUrl: (ip) => `https://www.anbolink.com/ip?ip=${encodeURIComponent(ip)}&format=json`
   }
 };
 
-export const SUPPORTED_PROVIDERS = ["auto", ...Object.keys(PROVIDERS)];
+export const SUPPORTED_PROVIDERS = ["anbolink"];
 
 /**
  * Resolve ordered IP intelligence endpoint URLs for a provider name.
- * @param {string} [provider="auto"]
+ * Defaults to the single unified AnboVPN Ipregistry source (`anbolink`).
+ * @param {string} [provider="anbolink"]
  * @param {string | null} [targetIp=null]
  * @returns {Array<{ provider: string, url: string }>}
  */
-export function resolveProviderEndpoints(provider = "auto", targetIp = null) {
-  const key = (provider || "auto").toLowerCase();
-  if (key === "auto") {
-    return ["ipquery", "ipwho", "ip-api"].map((name) => ({
-      provider: name,
-      url: targetIp ? PROVIDERS[name].ipUrl(targetIp) : PROVIDERS[name].selfUrl()
-    }));
+export function resolveProviderEndpoints(provider = "anbolink", targetIp = null) {
+  const key = (provider || "anbolink").toLowerCase();
+  if (key === "auto" || key === "anbolink") {
+    return [
+      {
+        provider: "anbolink",
+        url: targetIp ? PROVIDERS.anbolink.ipUrl(targetIp) : PROVIDERS.anbolink.selfUrl()
+      }
+    ];
   }
   const entry = PROVIDERS[key];
   if (!entry) {
     throw new Error(
-      `Unsupported IP provider "${provider}" (expected ${SUPPORTED_PROVIDERS.join(", ")})`
+      `Unsupported IP provider "${provider}" (only single source "anbolink" is supported; use --endpoint for custom URLs)`
     );
   }
   return [
@@ -443,6 +403,7 @@ export function extractGeoSummary(payload) {
   const ip = payload.ip || payload.query || payload.ip_address || null;
   const loc = payload.location && typeof payload.location === "object" ? payload.location : null;
   const country =
+    payload.countryCode ||
     loc?.country_code ||
     payload.country_code ||
     (typeof payload.country === "string" && payload.country.length === 2 ? payload.country : null) ||
@@ -471,6 +432,7 @@ export function extractGeoSummary(payload) {
         : payload.company?.name || null;
     isp =
       (typeof payload.isp === "string" ? payload.isp : null) ||
+      payload.asName ||
       companyName ||
       payload.asn_org ||
       parsed.orgFromOrg ||
@@ -520,6 +482,7 @@ export function extractIpIntel(payload) {
   const region = loc?.state || payload.regionName || payload.region || null;
   const org =
     payload.connection?.org ||
+    payload.asName ||
     (typeof payload.isp === "object" ? payload.isp?.org : null) ||
     companyObj?.name ||
     (typeof payload.company === "string" ? payload.company : null) ||
@@ -528,16 +491,44 @@ export function extractIpIntel(payload) {
     null;
   const timezone =
     loc?.timezone ||
-    (typeof payload.timezone === "string" ? payload.timezone : payload.timezone?.id) ||
+    (typeof payload.timezone === "string"
+      ? payload.timezone
+      : payload.timezone?.name || payload.timezone?.id || payload.timezone?.offset) ||
     null;
   const rdns = payload.reverse || payload.hostname || payload.rdns || null;
-  const asnType = asnObj?.type ? String(asnObj.type).toLowerCase() : null;
-  const companyType = companyObj?.type ? String(companyObj.type).toLowerCase() : null;
-  const rirCountry = asnObj?.country ? String(asnObj.country).toUpperCase() : null;
+  const asnType =
+    typeof payload.asnType === "string"
+      ? payload.asnType.toLowerCase()
+      : asnObj?.type
+        ? String(asnObj.type).toLowerCase()
+        : null;
+  const companyType =
+    typeof payload.companyType === "string"
+      ? payload.companyType.toLowerCase()
+      : companyObj?.type
+        ? String(companyObj.type).toLowerCase()
+        : null;
+  const rirCountry =
+    typeof payload.asnCountry === "string" && payload.asnCountry.trim()
+      ? payload.asnCountry.trim().toUpperCase()
+      : asnObj?.country
+        ? String(asnObj.country).toUpperCase()
+        : null;
+  const usageType = typeof payload.usageType === "string" ? payload.usageType : null;
+  const addressType = typeof payload.addressType === "string" ? payload.addressType : null;
+  const cidr = typeof payload.cidr === "string" ? payload.cidr : null;
+  const domain = typeof payload.domain === "string" ? payload.domain : null;
+  const isNativeHint = typeof payload.isNative === "boolean" ? payload.isNative : null;
+  const sources = Array.isArray(payload.sources) ? payload.sources : null;
+  const purity = payload.purity && typeof payload.purity === "object" ? payload.purity : null;
   const providerRiskScore =
-    typeof riskObj?.risk_score === "number" && Number.isFinite(riskObj.risk_score)
-      ? riskObj.risk_score
-      : null;
+    typeof purity?.riskPercent === "number" && Number.isFinite(purity.riskPercent)
+      ? purity.riskPercent
+      : typeof secObj?.fraudScore === "number" && Number.isFinite(secObj.fraudScore)
+        ? secObj.fraudScore
+        : typeof riskObj?.risk_score === "number" && Number.isFinite(riskObj.risk_score)
+          ? riskObj.risk_score
+          : null;
 
   const boolOrNull = (...vals) => {
     for (const v of vals) {
@@ -548,17 +539,30 @@ export function extractIpIntel(payload) {
 
   const flags = {
     isDatacenter: boolOrNull(
+      secObj?.isDatacenter,
       riskObj?.is_datacenter,
       payload.is_datacenter,
       payload.hosting,
       secObj?.hosting
     ),
-    isMobile: boolOrNull(riskObj?.is_mobile, payload.is_mobile, payload.mobile),
-    isProxy: boolOrNull(riskObj?.is_proxy, payload.is_proxy, payload.proxy, secObj?.proxy),
-    isVpn: boolOrNull(riskObj?.is_vpn, payload.is_vpn, secObj?.vpn),
-    isTor: boolOrNull(riskObj?.is_tor, payload.is_tor, secObj?.tor),
-    isAbuser: boolOrNull(riskObj?.is_abuser, payload.is_abuser),
-    isCrawler: boolOrNull(riskObj?.is_crawler, payload.is_crawler),
+    isMobile: boolOrNull(
+      riskObj?.is_mobile,
+      payload.is_mobile,
+      payload.mobile,
+      usageType ? usageType.toUpperCase() === "MOB" : null
+    ),
+    isProxy: boolOrNull(
+      secObj?.isProxy,
+      riskObj?.is_proxy,
+      payload.is_proxy,
+      payload.proxy,
+      secObj?.proxy
+    ),
+    isResidentialProxy: boolOrNull(secObj?.isResidentialProxy),
+    isVpn: boolOrNull(secObj?.isVpn, riskObj?.is_vpn, payload.is_vpn, secObj?.vpn),
+    isTor: boolOrNull(secObj?.isTor, riskObj?.is_tor, payload.is_tor, secObj?.tor),
+    isAbuser: boolOrNull(payload.isAbuser, riskObj?.is_abuser, payload.is_abuser),
+    isCrawler: boolOrNull(payload.isCrawler, riskObj?.is_crawler, payload.is_crawler),
     isBogon: boolOrNull(payload.is_bogon)
   };
 
@@ -571,6 +575,13 @@ export function extractIpIntel(payload) {
     asnType,
     companyType,
     rirCountry,
+    usageType,
+    addressType,
+    cidr,
+    domain,
+    isNativeHint,
+    sources,
+    purity,
     providerRiskScore,
     flags
   };
@@ -578,6 +589,7 @@ export function extractIpIntel(payload) {
 
 /**
  * Classify an IP into detailed residential / home broadband / mobile / datacenter / VPN / native / risk profile.
+ * When `intel.purity` is present (unified AnboVPN `anbolink.com/ip?format=json` source), uses the server verdict directly.
  */
 export function classifyIpProfile(intel = {}) {
   const {
@@ -589,9 +601,141 @@ export function classifyIpProfile(intel = {}) {
     asnType = null,
     companyType = null,
     rirCountry = null,
+    purity = null,
     providerRiskScore = null,
     flags = {}
   } = intel;
+
+  if (purity && typeof purity === "object") {
+    const reasons = [];
+    const isTor = flags.isTor === true;
+    const isVpn = flags.isVpn === true;
+    const isProxy = flags.isProxy === true || flags.isResidentialProxy === true;
+    const isAbuser = flags.isAbuser === true;
+    const isDatacenter = flags.isDatacenter === true || purity.category === "datacenter";
+    const isMobile = !isDatacenter && purity.category === "mobile";
+
+    if (isTor) reasons.push("Tor exit node flag");
+    if (isVpn) reasons.push("VPN flag");
+    if (isProxy) reasons.push("Proxy flag");
+    if (isAbuser) reasons.push("Abuse history flag");
+    if (isDatacenter) reasons.push("Datacenter / hosting");
+    if (asnType) reasons.push(`ASN type: ${asnType}`);
+    if (companyType && companyType !== asnType) reasons.push(`Company type: ${companyType}`);
+
+    let ipCategory = "unknown";
+    let label = "Unknown";
+    let isResidential = false;
+    let isHomeBroadband = false;
+    let dualIsp = null;
+    let ipType = "unknown";
+
+    if (isTor || isVpn || isProxy) {
+      ipCategory = "vpn_proxy";
+      label = isTor ? "Tor Exit" : "VPN/Proxy";
+      dualIsp = false;
+      ipType = "hosting";
+    } else if (purity.category === "home") {
+      ipCategory = "residential";
+      label = "Home Broadband";
+      isResidential = true;
+      isHomeBroadband = true;
+      dualIsp = true;
+      ipType = "isp";
+    } else if (purity.category === "dual_isp") {
+      ipCategory = "residential";
+      label = "Dual ISP Residential";
+      isResidential = true;
+      isHomeBroadband = false;
+      dualIsp = true;
+      ipType = "isp";
+    } else if (purity.category === "mobile") {
+      ipCategory = "mobile";
+      label = "Mobile";
+      isResidential = true;
+      isHomeBroadband = false;
+      dualIsp = false;
+      ipType = "isp";
+    } else if (purity.category === "isp") {
+      ipCategory = "isp";
+      label = "Static ISP";
+      isResidential = false;
+      isHomeBroadband = false;
+      dualIsp = false;
+      ipType = "isp";
+    } else if (purity.category === "business") {
+      ipCategory = "business";
+      label = "Residential (Business)";
+      isResidential = true;
+      isHomeBroadband = false;
+      dualIsp = false;
+      ipType = "isp";
+    } else if (purity.category === "datacenter") {
+      ipCategory = "datacenter";
+      label = "Datacenter";
+      isResidential = false;
+      isHomeBroadband = false;
+      dualIsp = false;
+      ipType = "hosting";
+    }
+
+    let ipOrigin = "unknown";
+    let isNative = null;
+    if (purity.nativeStatus === "native") {
+      ipOrigin = "native";
+      isNative = true;
+      reasons.push("Native IP (AnboVPN Ipregistry)");
+    } else if (purity.nativeStatus === "broadcast") {
+      ipOrigin = "broadcast";
+      isNative = false;
+      reasons.push(
+        rirCountry && country
+          ? `Broadcast IP (RIR=${rirCountry.toUpperCase()} != Geo=${country.toUpperCase()})`
+          : "Broadcast IP (AnboVPN Ipregistry)"
+      );
+    } else if (purity.nativeStatus === "non_native") {
+      ipOrigin = "non_native";
+      isNative = false;
+      reasons.push("Non-native IP (AnboVPN Ipregistry)");
+    }
+
+    const rawScore = Number(purity.riskPercent ?? 0);
+    const score = Math.max(0, Math.min(100, Number.isFinite(rawScore) ? Math.round(rawScore) : 0));
+    const riskLevel = score > 50 ? "high" : score > 30 ? "medium" : "low";
+
+    return {
+      ipType,
+      ipCategory,
+      label,
+      isResidential,
+      isHomeBroadband,
+      dualIsp,
+      ipOrigin,
+      isNative,
+      rirCountry,
+      rdns,
+      purity: {
+        purityPercent: typeof purity.purityPercent === "number" ? purity.purityPercent : 100 - score,
+        riskPercent: score,
+        tier: purity.tier || null,
+        category: purity.category || null,
+        nativeStatus: purity.nativeStatus || null,
+        isBroadcast: Boolean(purity.isBroadcast),
+        deductions: Array.isArray(purity.deductions) ? purity.deductions : []
+      },
+      risk: {
+        score,
+        level: riskLevel,
+        isDatacenter: Boolean(isDatacenter),
+        isMobile: Boolean(isMobile),
+        isProxy: Boolean(isProxy),
+        isVpn: Boolean(isVpn),
+        isTor: Boolean(isTor),
+        isAbuser: Boolean(isAbuser)
+      },
+      reasons
+    };
+  }
 
   const reasons = [];
   const rdnsAnalysis = analyzeRdns(rdns);
@@ -741,18 +885,31 @@ export function classifyIpProfile(intel = {}) {
 }
 
 /**
- * Reverse DNS (PTR) lookup with strict timeout.
+ * Reverse DNS (PTR) lookup with strict timeout and handle cancellation so the event loop never hangs.
  */
 export async function lookupRdns(ip, timeoutMs = 1500) {
   if (!ip || net.isIP(ip) === 0) return null;
+  const resolver = new dns.Resolver();
+  let timer;
   try {
     const hostnames = await Promise.race([
-      dns.reverse(ip),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("rDNS timeout")), timeoutMs))
+      resolver.reverse(ip),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          try {
+            resolver.cancel();
+          } catch {
+            // Ignore cancel errors if already settled.
+          }
+          reject(new Error("rDNS timeout"));
+        }, timeoutMs);
+      })
     ]);
     return Array.isArray(hostnames) && hostnames.length > 0 ? hostnames[0] : null;
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -763,11 +920,11 @@ export async function lookupRirCountry(
   ip,
   { timeoutMs = 3000, rirEndpointBase = DEFAULT_RIR_ENDPOINT_BASE } = {}
 ) {
-  if (!ip || net.isIP(ip) === 0) return null;
+  if (!ip || net.isIP(ip) === 0 || !rirEndpointBase) return null;
   try {
     const url = `${rirEndpointBase}${encodeURIComponent(ip)}`;
     const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.4" },
+      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.6" },
       signal: AbortSignal.timeout(timeoutMs)
     });
     if (!res.ok) return null;
@@ -949,7 +1106,7 @@ export async function checkIp(ip, options = {}) {
   const candidates =
     options.endpoint && options.endpoint !== "auto"
       ? [{ provider: "custom", url: buildCustomIpUrl(options.endpoint, trimmed) }]
-      : resolveProviderEndpoints(options.provider || "auto", trimmed);
+      : resolveProviderEndpoints(options.provider || "anbolink", trimmed);
 
   let parsedPayload = null;
   let usedCandidate = null;
@@ -958,15 +1115,20 @@ export async function checkIp(ip, options = {}) {
   for (const candidate of candidates) {
     try {
       const res = await fetch(candidate.url, {
-        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.4" },
+        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.6" },
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status} from ${candidate.provider}`);
       }
       const data = await res.json();
-      if (data && (data.success === false || data.status === "fail")) {
-        throw new Error(data.message || `Lookup failed on ${candidate.provider}`);
+      if (
+        data &&
+        (data.success === false ||
+          data.status === "fail" ||
+          (data.error && !data.purity && !data.countryCode && !data.country))
+      ) {
+        throw new Error(String(data.message || data.error || `Lookup failed on ${candidate.provider}`));
       }
       parsedPayload = data;
       usedCandidate = candidate;
@@ -1017,13 +1179,14 @@ export async function checkIp(ip, options = {}) {
 
   const deep = options.deep !== false;
   if (deep) {
+    const rirBase = options.rirEndpointBase || DEFAULT_RIR_ENDPOINT_BASE;
     const [rdnsVal, rirVal] = await Promise.all([
       intel.rdns ? Promise.resolve(intel.rdns) : lookupRdns(trimmed, Math.min(2000, timeoutMs)),
-      intel.rirCountry
+      intel.rirCountry || !rirBase
         ? Promise.resolve(intel.rirCountry)
         : lookupRirCountry(trimmed, {
             timeoutMs: Math.min(3500, timeoutMs),
-            rirEndpointBase: options.rirEndpointBase || DEFAULT_RIR_ENDPOINT_BASE
+            rirEndpointBase: rirBase
           })
     ]);
     if (!intel.rdns && rdnsVal) intel.rdns = rdnsVal;

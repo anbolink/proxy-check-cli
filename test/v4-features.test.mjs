@@ -134,6 +134,20 @@ describe("v0.4.0 grade, IP masking, ChatGPT Web & media helpers", () => {
     assert.match(card, /✗ Claude\(geo\)/);
     assert.match(card, /! Netflix\(orig\)/);
     assert.match(card, /Tested via npx @anbowork\/proxy-check-cli/);
+
+    const nonNativeCard = formatDetailCard({
+      mode: "ip",
+      ok: true,
+      ip: "8.8.8.8",
+      country: "US",
+      label: "Datacenter",
+      ipCategory: "datacenter",
+      ipOrigin: "non_native",
+      isNative: false,
+      risk: { score: 20, level: "low" }
+    });
+    assert.match(nonNativeCard, /Origin\s+Non-native/);
+    assert.doesNotMatch(nonNativeCard, /Broadcast/);
   });
 
   it("parses new v0.4.0 CLI flags and subcommands", () => {

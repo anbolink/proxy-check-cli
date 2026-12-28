@@ -2,12 +2,134 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";
 import {
+  DEFAULT_ENDPOINT,
+  SUPPORTED_PROVIDERS,
   analyzeRdns,
   checkIp,
   classifyIpProfile,
   extractGeoSummary,
-  extractIpIntel
+  extractIpIntel,
+  resolveProviderEndpoints
 } from "../src/index.mjs";
+
+describe("single unified source (anbolink)", () => {
+  it("resolves default and auto to anbolink and rejects deprecated third-party providers", () => {
+    assert.equal(DEFAULT_ENDPOINT, "https://www.anbolink.com/ip?format=json");
+    assert.deepEqual(SUPPORTED_PROVIDERS, ["anbolink"]);
+    assert.deepEqual(resolveProviderEndpoints(), [
+      { provider: "anbolink", url: "https://www.anbolink.com/ip?format=json" }
+    ]);
+    assert.deepEqual(resolveProviderEndpoints("auto", "8.8.8.8"), [
+      { provider: "anbolink", url: "https://www.anbolink.com/ip?ip=8.8.8.8&format=json" }
+    ]);
+    for (const removed of ["ipquery", "ipwho", "ip-api", "ipapi", "ipinfo"]) {
+      assert.throws(() => resolveProviderEndpoints(removed), /only single source "anbolink"/i);
+    }
+  });
+
+  it("extracts and classifies real anbolink.com/ip?format=json payloads faithfully", () => {
+    const dcPayload = {
+      ip: "8.8.8.8",
+      ipVersion: 4,
+      countryCode: "US",
+      region: "California",
+      city: "Mountain View",
+      timezone: { name: "America/Los_Angeles", offset: "-08:00" },
+      asn: "AS15169",
+      asName: "Google LLC",
+      asnType: "hosting",
+      isp: "Google LLC",
+      companyType: "isp",
+      usageType: "DCH",
+      addressType: "Anycast",
+      isAbuser: false,
+      security: {
+        isProxy: false,
+        isVpn: false,
+        isTor: false,
+        isDatacenter: true,
+        isResidentialProxy: false,
+        proxyType: "DCH"
+      },
+      sources: ["ipregistry"],
+      purity: {
+        purityPercent: 80,
+        riskPercent: 20,
+        tier: "clean",
+        category: "datacenter",
+        nativeStatus: "non_native",
+        isBroadcast: false,
+        deductions: [{ key: "datacenter", delta: -15 }, { key: "anycast", delta: -5 }]
+      }
+    };
+    assert.deepEqual(extractGeoSummary(dcPayload), {
+      ip: "8.8.8.8",
+      country: "US",
+      city: "Mountain View",
+      asn: "AS15169",
+      isp: "Google LLC"
+    });
+    const dcProfile = classifyIpProfile(extractIpIntel(dcPayload));
+    assert.equal(dcProfile.ipCategory, "datacenter");
+    assert.equal(dcProfile.ipOrigin, "non_native");
+    assert.equal(dcProfile.isNative, false);
+    assert.equal(dcProfile.risk.score, 20);
+    assert.equal(dcProfile.risk.level, "low");
+
+    const homeProfile = classifyIpProfile(
+      extractIpIntel({
+        ip: "73.15.1.1",
+        countryCode: "US",
+        city: "Los Angeles",
+        asn: "AS7922",
+        asnType: "isp",
+        companyType: "isp",
+        isp: "Comcast",
+        usageType: "HOME",
+        security: { isProxy: false, isVpn: false, isTor: false, isDatacenter: false },
+        purity: {
+          purityPercent: 100,
+          riskPercent: 0,
+          tier: "very_clean",
+          category: "home",
+          nativeStatus: "native",
+          isBroadcast: false,
+          deductions: []
+        }
+      })
+    );
+    assert.equal(homeProfile.ipCategory, "residential");
+    assert.equal(homeProfile.isHomeBroadband, true);
+    assert.equal(homeProfile.isResidential, true);
+    assert.equal(homeProfile.isNative, true);
+    assert.equal(homeProfile.ipOrigin, "native");
+
+    const dualIspProfile = classifyIpProfile(
+      extractIpIntel({
+        ip: "38.75.222.19",
+        countryCode: "US",
+        asn: "AS174",
+        asnType: "isp",
+        companyType: "isp",
+        security: { isProxy: false, isVpn: false, isTor: false, isDatacenter: false },
+        purity: {
+          purityPercent: 94,
+          riskPercent: 6,
+          tier: "very_clean",
+          category: "dual_isp",
+          nativeStatus: "broadcast",
+          isBroadcast: true,
+          deductions: [{ key: "broadcast", delta: -6 }]
+        }
+      })
+    );
+    assert.equal(dualIspProfile.ipCategory, "residential");
+    assert.equal(dualIspProfile.dualIsp, true);
+    assert.equal(dualIspProfile.ipOrigin, "broadcast");
+    assert.equal(dualIspProfile.isNative, false);
+    assert.equal(dualIspProfile.risk.score, 6);
+  });
+});
 
 describe("ip-intel extraction & classification", () => {
   it("extracts geo summary (5 legacy keys) and rich intel across provider schemas", () => {
@@ -143,6 +265,11 @@ describe("checkIp local loopback", () => {
 
   before(async () => {
     mockServer = http.createServer((req, res) => {
+      if (req.url === "/err/73.15.1.1") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "rate_limited" }));
+        return;
+      }
       if (req.url.startsWith("/rir/")) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(
@@ -199,5 +326,13 @@ describe("checkIp local loopback", () => {
     const invalid = await checkIp("not-an-ip");
     assert.equal(invalid.ok, false);
     assert.match(invalid.error, /Invalid IP address/i);
+
+    const errPayload = await checkIp("73.15.1.1", {
+      endpoint: `http://127.0.0.1:${port}/err/{ip}`,
+      deep: false,
+      timeoutMs: 3000
+    });
+    assert.equal(errPayload.ok, false);
+    assert.match(errPayload.error, /rate_limited/i);
   });
 });

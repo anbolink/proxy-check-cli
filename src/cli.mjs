@@ -143,6 +143,7 @@ function formatRiskLabel(risk) {
 function formatOriginLabel(row) {
   if (!row.ipOrigin || row.ipOrigin === "unknown") return "-";
   if (row.ipOrigin === "native") return "Native";
+  if (row.ipOrigin === "non_native") return "Non-native";
   return row.rirCountry ? `Bcast(${row.rirCountry})` : "Broadcast";
 }
 
@@ -213,7 +214,7 @@ Core options:
       --direct               Bypass env proxy & test direct connection (or add baseline)
       --target <host:port>   Test raw TCP/TLS tunnel reachability without external IP probe
       --endpoint <url>       Custom IP/ASN JSON endpoint (disables multi-provider fallback)
-      --provider <name>      IP intel provider (auto|ipquery|ipwho|ip-api|ipapi|ipinfo)
+      --provider <name>      IP intel provider (anbolink; unified AnboVPN Ipregistry source)
       --timeout <ms>         Per-check timeout in ms (default: 8000)
   -c, --concurrency <n>      Max concurrent checks, 1..100 (default: 5)
       --retries <n>          Retry failed proxies 0..3 times (default: 0)
@@ -263,7 +264,7 @@ export function parseCliArgs(argv) {
     type: "socks5",
     target: null,
     endpoint: null,
-    provider: "auto",
+    provider: "anbolink",
     deep: false,
     ai: null,
     noAi: false,
@@ -384,10 +385,10 @@ export function parseCliArgs(argv) {
         break;
       case "--provider": {
         const p = nextValue().toLowerCase();
-        if (!SUPPORTED_PROVIDERS.includes(p)) {
+        if (p !== "auto" && !SUPPORTED_PROVIDERS.includes(p)) {
           throw new Error(`--provider must be one of: ${SUPPORTED_PROVIDERS.join(", ")}`);
         }
-        opts.provider = p;
+        opts.provider = p === "auto" ? "anbolink" : p;
         break;
       }
       case "--deep":
@@ -688,6 +689,9 @@ export function formatDetailCard(row, { color = false, share = false, maskIp = f
       if (row.ipOrigin === "native") {
         originText = row.rirCountry ? `Native (RIR: ${row.rirCountry})` : "Native";
         if (color) originText = paint(true, "32", originText);
+      } else if (row.ipOrigin === "non_native") {
+        originText = "Non-native";
+        if (color) originText = paint(true, "33", originText);
       } else {
         originText =
           row.rirCountry && row.country

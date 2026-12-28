@@ -194,7 +194,7 @@ const local = await scanLocalProxies();
 - `--ai [services]` — Test AI platforms (default: `openai,claude,gemini,grok,muse,cursor`; `all` for 19 platforms)
 - `--probe-url <url>` — Probe a custom HTTP/HTTPS URL
 - `--check-rotation` — Probe twice to detect `static` vs `rotating` IPs
-- `--provider <name>` — `auto` / `ipquery` / `ipwho` / `ip-api` / `ipapi` / `ipinfo`
+- `--provider <name>` — `anbolink` (unified AnboVPN Ipregistry source; default)
 - `--endpoint <url>` — Custom IP/ASN JSON endpoint
 - `--target <host:port>` — Raw tunnel handshake test only
 
