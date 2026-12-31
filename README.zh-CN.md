@@ -2,7 +2,7 @@
 
 # proxy-check-cli
 
-**一行命令测你的 IP 是不是真家宽、能不能用 Claude / OpenAI / Gemini / Grok / Meta Muse，零依赖、打开终端就能跑**
+**一行命令生成五分区 IP / 代理专业体检报告：双 ISP 纯度、DNS 泄漏、20 个海外 AI 与流媒体地区解锁，零依赖直出矢量 PDF**
 
 <p>
   <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
@@ -27,7 +27,7 @@ npx @anbowork/proxy-check-cli
 ```
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=5" alt="proxy-check-cli 本机家宽评级与 AI 解锁动态演示" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=7" alt="proxy-check-cli v0.5.1 五分区专业体检报告与 PDF 导出动态演示" width="860" />
 </p>
 
 </div>
@@ -39,12 +39,12 @@ npx @anbowork/proxy-check-cli
 ## 为什么好用
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream-zh.png?v=6" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream-zh.png?v=7" alt="proxy-check-cli 对比 curl、IP 检测站与 Python 脚本" width="860" />
 </p>
 
-- **真假家宽一眼看穿**：结合 ASN / ISP、rDNS 与 RIPEstat RIR 核验，输出原生 / 广播识别与 `S–D` 风险纯度评级。
-- **AI 与流媒体全覆盖**：默认并发检测 OpenAI / Claude（API + 网页端 CF 盾）/ Gemini / Grok (xAI) / Meta Muse / Cursor / Perplexity / Copilot，加 `--ai all` 覆盖 **20 个主流海外 AI 平台**（含 `claude-web`、`grok-web`、`muse-web`、`copilot`、`windsurf`、`mistral`、`openrouter`、`groq`、`cohere` 等），并同步检测 Netflix / YouTube / Disney+ / TikTok / Spotify 流媒体解锁与地区码。
-- **零依赖 · 纯本地脱敏**：无需安装依赖或登录网页，支持 Clash / v2rayN / Surge 本机端口扫描，所有代理账密仅在本地握手并自动脱敏为 `***`。
+- **五分区体检报告 · 真实链路诊断**：结合双 ISP / 家宽 / 原生 RIR 核验、20 格纯度进度条与 6 项风控信号矩阵，精确拆解 `TCP / TLS / DNS` 真实耗时，并同步检测双栈一致性、时区偏移比对、递归 DNS 泄漏与本机活跃代理端口。
+- **20 个 AI + 5 大流媒体地区解锁**：默认并发检测 10 项 AI（含 `ChatGPT Web`、`Claude Web` CF 盾检测）与 5 大流媒体（Netflix / YouTube / Disney+ / TikTok / Spotify）落地地区码（如 `[US]`），加 `--ai all` 覆盖全部 **20 个主流海外 AI 平台**。
+- **零依赖直出 PDF / HTML 报告 · 本地脱敏**：加 `--pdf` 或 `--report report.html` 一键导出专业排版报告，无需安装任何依赖。所有代理账密仅在本地握手并自动脱敏为 `***`。
 
 ---
 
@@ -154,12 +154,14 @@ import {
   checkProxy,
   scanLocalProxies,
   parseProxySpec,
+  writeReportFile,
 } from "@anbowork/proxy-check-cli";
 
 const ip = await checkIp("73.15.1.1", { deep: true });
 const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
 const proxy = await checkProxy(spec, { deep: true });
 const local = await scanLocalProxies();
+await writeReportFile("diagnostic-report.pdf", [ip], { share: true });
 ```
 
 </details>

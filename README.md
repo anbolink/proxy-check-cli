@@ -2,7 +2,7 @@
 
 # proxy-check-cli
 
-**One command to check if your IP is real residential broadband and whether Claude, OpenAI, Gemini, Grok, or Meta Muse work on it. Zero dependencies.**
+**One command for a 5-section IP & proxy diagnostic report — Dual-ISP purity, DNS leak, 20 AI & streaming unlocks, and zero-dep vector PDF export.**
 
 <p>
   <a href="https://www.npmjs.com/package/@anbowork/proxy-check-cli"><img src="https://img.shields.io/npm/v/@anbowork/proxy-check-cli?style=flat-square&color=0581FA&labelColor=0F172A" alt="npm version" /></a>
@@ -27,7 +27,7 @@ npx @anbowork/proxy-check-cli
 ```
 
 <p>
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=5" alt="proxy-check-cli interactive terminal demo" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/demo.gif?v=7" alt="proxy-check-cli v0.5.1 5-section diagnostic report and PDF export demo" width="860" />
 </p>
 
 </div>
@@ -39,12 +39,12 @@ npx @anbowork/proxy-check-cli
 ## Why `proxy-check-cli`
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=6" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
+  <img src="https://raw.githubusercontent.com/anbolink/proxy-check-cli/main/assets/vs-mainstream.png?v=7" alt="proxy-check-cli vs curl, IP checkers, and Python scripts" width="860" />
 </p>
 
-- **Spot real home broadband instantly** — Combines ASN/ISP, rDNS, and RIPEstat RIR checks to distinguish native residential IPs from hosting datacenters with an `S–D` purity grade.
-- **AI & streaming unlocks in one pass** — Tests OpenAI, Claude (API + Web CF check), Gemini, Grok (xAI), Meta Muse, Cursor, Perplexity, and Copilot out of the box; pass `--ai all` for **20 overseas AI platforms** (`claude-web`, `grok-web`, `muse-web`, `copilot`, `windsurf`, `mistral`, `openrouter`, `groq`, `cohere`, etc.) plus Netflix, YouTube, Disney+, TikTok, and Spotify streaming unlocks with region tags.
-- **Zero deps · Local redaction** — No installs or web logins required. Scans local Clash / v2rayN / Surge ports and keeps all proxy credentials local, masked as `***`.
+- **5-section diagnostic report & real latency** — Combines Dual-ISP / Home Broadband / Native RIR verification, an `S–D` purity bar with 6 fraud-risk signals, true `TCP / TLS / DNS` RTT breakdown, dual-stack & timezone alignment, recursive DNS leak checks, and active local proxy port alerts.
+- **20 AI + 5 streaming unlocks with region tags** — Probes 10 AI endpoints (API + Web Cloudflare-challenge checks like `chatgpt` & `claude-web`) and 5 streaming platforms (Netflix, YouTube, Disney+, TikTok, Spotify) concurrently with region badges (`[US]`); pass `--ai all` for all **20 overseas AI platforms**.
+- **Zero-dep vector PDF / HTML export & local redaction** — Add `--pdf` or `--report report.html` to save a standalone diagnostic report with zero extra dependencies. All proxy handshakes stay local and passwords are always masked as `***`.
 
 ---
 
@@ -154,12 +154,14 @@ import {
   checkProxy,
   scanLocalProxies,
   parseProxySpec,
+  writeReportFile,
 } from "@anbowork/proxy-check-cli";
 
 const ip = await checkIp("73.15.1.1", { deep: true });
 const spec = parseProxySpec("socks5://user:pass@198.51.100.10:1080");
 const proxy = await checkProxy(spec, { deep: true });
 const local = await scanLocalProxies();
+await writeReportFile("diagnostic-report.pdf", [ip], { share: true });
 ```
 
 </details>
