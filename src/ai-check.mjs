@@ -12,6 +12,11 @@ export const AI_SERVICES = {
     label: "Claude",
     url: "https://api.anthropic.com/v1/models"
   },
+  "claude-web": {
+    key: "claude-web",
+    label: "Claude Web",
+    url: "https://claude.ai/"
+  },
   gemini: {
     key: "gemini",
     label: "Gemini",
@@ -112,6 +117,7 @@ export const AI_SERVICE_ALIASES = {
   llama: "muse",
   anthropic: "claude",
   "claude-code": "claude",
+  "claude-ai": "claude-web",
   google: "gemini",
   "google-ai": "gemini",
   gpt: "openai",
@@ -125,6 +131,19 @@ export const AI_SERVICE_ALIASES = {
 };
 
 export const DEFAULT_AI_SERVICES = ["openai", "claude", "gemini", "grok", "muse", "cursor"];
+
+export const REPORT_AI_SERVICES = [
+  "openai",
+  "chatgpt",
+  "claude",
+  "claude-web",
+  "gemini",
+  "grok",
+  "perplexity",
+  "muse",
+  "cursor",
+  "copilot"
+];
 
 /**
  * Parse a comma-separated AI service list (or "default" / "all").
@@ -277,6 +296,7 @@ export function evaluateAiResponse(serviceKey, { statusCode, headers = {}, body 
     }
   } else if (
     serviceKey === "chatgpt" ||
+    serviceKey === "claude-web" ||
     serviceKey === "grok-web" ||
     serviceKey === "muse-web" ||
     serviceKey === "perplexity"
@@ -394,12 +414,15 @@ export async function checkAiService({
     const remaining = Math.max(500, timeoutMs - (Date.now() - startedAt));
     const resp = await requestThroughSocket(socket, urlObj, remaining, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.4)"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
       },
       tlsOptions: tlsOptions || undefined
     });
 
     const evalResult = evaluateAiResponse(service, resp);
+    const cfRay = resp.headers?.["cf-ray"] ? String(resp.headers["cf-ray"]) : "";
+    const coloMatch = cfRay.match(/-([A-Za-z]{3})$/);
+    const colo = coloMatch ? coloMatch[1].toUpperCase() : null;
     return {
       service,
       label: resolvedLabel,
@@ -408,6 +431,8 @@ export async function checkAiService({
       status: evalResult.status,
       httpStatus: resp.statusCode,
       latencyMs: Date.now() - startedAt,
+      colo,
+      region: null,
       detail: evalResult.detail
     };
   } catch (err) {

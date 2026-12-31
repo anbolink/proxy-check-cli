@@ -43,7 +43,7 @@ npx @anbowork/proxy-check-cli
 </p>
 
 - **真假家宽一眼看穿**：结合 ASN / ISP、rDNS 与 RIPEstat RIR 核验，输出原生 / 广播识别与 `S–D` 风险纯度评级。
-- **AI 与流媒体全覆盖**：默认检测 OpenAI / Claude / Gemini / Grok (xAI) / Meta Muse / Cursor，加 `--ai all` 覆盖 **19 个主流海外 AI 平台**（含 `grok-web`、`muse-web`、`copilot`、`windsurf`、`mistral`、`openrouter`、`groq`、`cohere` 等），加 `--media` 同步测 Netflix / YouTube / Disney+ / TikTok / Spotify。
+- **AI 与流媒体全覆盖**：默认并发检测 OpenAI / Claude（API + 网页端 CF 盾）/ Gemini / Grok (xAI) / Meta Muse / Cursor / Perplexity / Copilot，加 `--ai all` 覆盖 **20 个主流海外 AI 平台**（含 `claude-web`、`grok-web`、`muse-web`、`copilot`、`windsurf`、`mistral`、`openrouter`、`groq`、`cohere` 等），并同步检测 Netflix / YouTube / Disney+ / TikTok / Spotify 流媒体解锁与地区码。
 - **零依赖 · 纯本地脱敏**：无需安装依赖或登录网页，支持 Clash / v2rayN / Surge 本机端口扫描，所有代理账密仅在本地握手并自动脱敏为 `***`。
 
 ---
@@ -68,13 +68,14 @@ npm i -g @anbowork/proxy-check-cli
 
 ## 常用命令
 
-- **测本机 IP + 家宽评级 + AI 解锁**：`npx @anbowork/proxy-check-cli`
+- **测本机 IP + 家宽评级 + AI/流媒体解锁 + DNS 泄漏**：`npx @anbowork/proxy-check-cli`
+- **一键导出零依赖矢量 PDF / HTML 体检报告**：`npx @anbowork/proxy-check-cli --pdf`（或 `--report report.html`）
 - **截图发群（自动打码 IP）**：`npx @anbowork/proxy-check-cli --share`
 - **扫本机 Clash / v2rayN / Surge 端口对比直连**：`npx @anbowork/proxy-check-cli scan`
 - **查任意 IP 是不是真家宽**：`npx @anbowork/proxy-check-cli 73.15.1.1`
 - **测一条代理（账密本地握手，输出脱敏 `***`）**：`npx @anbowork/proxy-check-cli socks5://user:pass@ip:port`
 
-小技巧：加 `--media` 顺便测 Netflix / YouTube / Disney+ / TikTok / Spotify；加 `--no-ai` 跳过 AI 检测；加 `--direct` 绕过环境变量代理。
+小技巧：加 `--no-ai` / `--no-media` 跳过默认解锁检测；加 `--direct` 绕过环境变量代理。
 
 ---
 
@@ -175,11 +176,13 @@ const local = await scanLocalProxies();
 - `media [list]` — 仅测流媒体解锁（Netflix / YouTube / Disney+ / TikTok / Spotify）
 - `mcp` — 启动零依赖 stdio MCP Server
 
-#### 展示分享
+#### 展示分享与报告导出
 
-- `--share` / `--mask-ip` — 打码 IP 为 `a.b.*.*`；`--share` 隐藏 rDNS/本地 DNS 并附签名
-- `--no-ai` — 跳过本机自检与 `scan` 中的默认 AI 探测
-- `--media [list]` — 附加流媒体解锁探测
+- `--share` / `--mask-ip` — 打码 IP 为 `a.b.*.*`；`--share` 隐藏 rDNS/系统 DNS/邮编/本机代理提示并附签名
+- `--pdf [path]` — 零依赖导出矢量 PDF 体检报告（默认：`proxy-check-report.pdf`）
+- `--report <path>` — 导出体检报告（按后缀支持 `.pdf` 或 `.html`）
+- `--no-ai` / `--no-media` — 跳过本机自检中的默认 AI / 流媒体探测
+- `--media [list]` — 指定流媒体解锁探测列表
 
 #### 输入
 
@@ -191,7 +194,7 @@ const local = await scanLocalProxies();
 
 - `--direct` — 绕过环境变量代理直连检测，或附带直连基线对照
 - `--deep` — 开启 rDNS（PTR）与 RIPEstat RIR 原生 IP 核验
-- `--ai [services]` — 检测 AI 解锁（默认 `openai,claude,gemini,grok,muse,cursor`；`all` 覆盖 19 个主流海外 AI）
+- `--ai [services]` — 检测 AI 解锁（默认报告检测 10 项 API+Web；`all` 覆盖 20 个主流海外 AI）
 - `--probe-url <url>` — 追加自定义 HTTP/HTTPS 探测地址
 - `--check-rotation` — 二次探测区分静态（`static`）与轮换（`rotating`）IP
 - `--provider <name>` — `anbolink`（与 AnboVPN 官网 / Ipregistry 统一的单一数据源，默认）

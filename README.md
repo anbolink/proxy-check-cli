@@ -43,7 +43,7 @@ npx @anbowork/proxy-check-cli
 </p>
 
 - **Spot real home broadband instantly** — Combines ASN/ISP, rDNS, and RIPEstat RIR checks to distinguish native residential IPs from hosting datacenters with an `S–D` purity grade.
-- **AI & streaming unlocks in one pass** — Tests OpenAI, Claude, Gemini, Grok (xAI), Meta Muse, and Cursor out of the box; pass `--ai all` for **19 overseas AI platforms** (`grok-web`, `muse-web`, `copilot`, `windsurf`, `mistral`, `openrouter`, `groq`, `cohere`, etc.) or `--media` for Netflix, YouTube, Disney+, TikTok, and Spotify.
+- **AI & streaming unlocks in one pass** — Tests OpenAI, Claude (API + Web CF check), Gemini, Grok (xAI), Meta Muse, Cursor, Perplexity, and Copilot out of the box; pass `--ai all` for **20 overseas AI platforms** (`claude-web`, `grok-web`, `muse-web`, `copilot`, `windsurf`, `mistral`, `openrouter`, `groq`, `cohere`, etc.) plus Netflix, YouTube, Disney+, TikTok, and Spotify streaming unlocks with region tags.
 - **Zero deps · Local redaction** — No installs or web logins required. Scans local Clash / v2rayN / Surge ports and keeps all proxy credentials local, masked as `***`.
 
 ---
@@ -68,13 +68,14 @@ npm i -g @anbowork/proxy-check-cli
 
 ## Common Commands
 
-- **Check your IP + grade + AI unlocks**: `npx @anbowork/proxy-check-cli`
+- **Check your IP + grade + AI/media unlocks + DNS leak**: `npx @anbowork/proxy-check-cli`
+- **Export a zero-dep vector PDF / HTML report**: `npx @anbowork/proxy-check-cli --pdf` (or `--report report.html`)
 - **Mask IP for screenshot sharing**: `npx @anbowork/proxy-check-cli --share`
 - **Scan local Clash / v2rayN / Surge ports**: `npx @anbowork/proxy-check-cli scan`
 - **Check if any IP is residential**: `npx @anbowork/proxy-check-cli 73.15.1.1`
 - **Test a proxy (redacted as `***`)**: `npx @anbowork/proxy-check-cli socks5://user:pass@ip:port`
 
-Tips: add `--media` for Netflix / YouTube / Disney+ / TikTok / Spotify; `--no-ai` to skip AI checks; `--direct` to bypass env proxy variables.
+Tips: add `--no-ai` / `--no-media` to skip default unlock checks; `--direct` to bypass env proxy variables.
 
 ---
 
@@ -175,11 +176,13 @@ const local = await scanLocalProxies();
 - `media [list]` — Check streaming unlocks (Netflix, YouTube, Disney+, TikTok, Spotify)
 - `mcp` — Start zero-dependency stdio MCP server
 
-#### Share
+#### Share & Reports
 
-- `--share` / `--mask-ip` — Mask IPs as `a.b.*.*`; `--share` hides rDNS/local DNS and adds footer
-- `--no-ai` — Skip default AI probes in self-check / `scan` mode
-- `--media [list]` — Attach streaming unlock probes
+- `--share` / `--mask-ip` — Mask IPs as `a.b.*.*`; `--share` hides rDNS/system DNS/ZIP/local hints and adds footer
+- `--pdf [path]` — Export zero-dependency vector PDF diagnostic report (default: `proxy-check-report.pdf`)
+- `--report <path>` — Export diagnostic report (`.pdf` or `.html`)
+- `--no-ai` / `--no-media` — Skip default AI / streaming probes in self-check mode
+- `--media [list]` — Configure streaming unlock probes
 
 #### Input
 
@@ -191,7 +194,7 @@ const local = await scanLocalProxies();
 
 - `--direct` — Bypass env proxy or add a direct baseline check
 - `--deep` — Enable rDNS (PTR) + RIPEstat RIR native-origin check
-- `--ai [services]` — Test AI platforms (default: `openai,claude,gemini,grok,muse,cursor`; `all` for 19 platforms)
+- `--ai [services]` — Test AI platforms (default report: 10 API+Web checks; `all` for 20 platforms)
 - `--probe-url <url>` — Probe a custom HTTP/HTTPS URL
 - `--check-rotation` — Probe twice to detect `static` vs `rotating` IPs
 - `--provider <name>` — `anbolink` (unified AnboVPN Ipregistry source; default)

@@ -13,12 +13,14 @@ export {
   PROVIDERS,
   SUPPORTED_PROVIDERS,
   analyzeRdns,
+  buildDiagnosticVerdict,
   checkIp,
   classifyIpProfile,
   classifyIpType,
   computeIpGrade,
   extractGeoSummary,
   extractIpIntel,
+  inspectTimezoneAlignment,
   lookupRdns,
   lookupRirCountry,
   maskIpAddress,
@@ -28,6 +30,7 @@ export {
   AI_SERVICES,
   AI_SERVICE_ALIASES,
   DEFAULT_AI_SERVICES,
+  REPORT_AI_SERVICES,
   checkAiAccess,
   checkAiService,
   evaluateAiResponse,
@@ -39,14 +42,22 @@ export {
   checkMediaAccess,
   checkMediaService,
   evaluateMediaResponse,
+  extractMediaRegion,
   parseMediaServicesArg
 } from "./media-check.mjs";
 export {
+  checkCloudflareTrace,
   checkDirect,
+  checkDnsLeak,
   checkDualStack,
   checkProxy,
   parseTarget
 } from "./probe.mjs";
+export {
+  generateHtmlReport,
+  generatePdfReport,
+  writeReportFile
+} from "./report.mjs";
 export {
   COMMON_LOCAL_PORTS,
   probeLocalPort,

@@ -71,6 +71,76 @@ export function parseMediaServicesArg(raw) {
   return deduped;
 }
 
+const NON_COUNTRY_SEGMENTS = new Set([
+  "en",
+  "title",
+  "watch",
+  "login",
+  "signup",
+  "premium",
+  "browse",
+  "about",
+  "home",
+  "search",
+  "account",
+  "privacy",
+  "legal",
+  "terms",
+  "support",
+  "help",
+  "intl"
+]);
+
+/**
+ * Best-effort extraction of an ISO2 region code from streaming service headers or HTML body.
+ * @param {string} serviceKey
+ * @param {{ headers?: Record<string, string>, body?: string }} response
+ * @returns {string | null}
+ */
+export function extractMediaRegion(serviceKey, { headers = {}, body = "" } = {}) {
+  const normalizedHeaders = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    normalizedHeaders[k.toLowerCase()] = String(v);
+  }
+  const bodyStr = String(body || "");
+
+  if (serviceKey === "netflix") {
+    const locOrOrig = `${normalizedHeaders.location || ""} ${normalizedHeaders["x-originating-url"] || ""}`;
+    const urlMatch = locOrOrig.match(/netflix\.com\/([a-z]{2})(?:-[a-z]+)?\/title/i);
+    if (urlMatch) return urlMatch[1].toUpperCase();
+    const reqCountry = bodyStr.match(/"requestCountry"\s*:\s*\{\s*"id"\s*:\s*"([A-Z]{2})"/);
+    if (reqCountry) return reqCountry[1].toUpperCase();
+    const countryMatch = bodyStr.match(/"country"\s*:\s*"([A-Z]{2})"/);
+    if (countryMatch) return countryMatch[1].toUpperCase();
+    return null;
+  }
+
+  if (serviceKey === "youtube") {
+    const gl = bodyStr.match(/"GL"\s*:\s*"([A-Z]{2})"/);
+    if (gl) return gl[1].toUpperCase();
+    const cc = bodyStr.match(/"countryCode"\s*:\s*"([A-Z]{2})"/);
+    if (cc) return cc[1].toUpperCase();
+    return null;
+  }
+
+  if (serviceKey === "tiktok") {
+    const reg = bodyStr.match(/"region"\s*:\s*"([A-Z]{2})"/);
+    if (reg) return reg[1].toUpperCase();
+    return null;
+  }
+
+  if (serviceKey === "disney" || serviceKey === "spotify") {
+    const loc = normalizedHeaders.location || "";
+    const m = loc.match(/^https?:\/\/[^/]+\/([a-z]{2})(?:-[a-z]{2})?(?:\/|$|\?)/i);
+    if (m && !NON_COUNTRY_SEGMENTS.has(m[1].toLowerCase())) {
+      return m[1].toUpperCase();
+    }
+    return null;
+  }
+
+  return null;
+}
+
 /**
  * Evaluate an HTTP response for streaming / media platform unlock status.
  */
@@ -81,6 +151,7 @@ export function evaluateMediaResponse(serviceKey, { statusCode, headers = {}, bo
   }
   const bodyStr = String(body || "");
   const lowerBody = bodyStr.toLowerCase();
+  const region = extractMediaRegion(serviceKey, { headers: normalizedHeaders, body: bodyStr });
 
   if (
     (normalizedHeaders["cf-mitigated"] || "").toLowerCase().includes("challenge") ||
@@ -90,6 +161,7 @@ export function evaluateMediaResponse(serviceKey, { statusCode, headers = {}, bo
     return {
       ok: false,
       status: "cf_challenge",
+      region,
       detail: "Cloudflare challenge (403)"
     };
   }
@@ -98,29 +170,30 @@ export function evaluateMediaResponse(serviceKey, { statusCode, headers = {}, bo
     return {
       ok: false,
       status: "rate_limited",
+      region,
       detail: "Rate limited (429)"
     };
   }
 
   if (serviceKey === "netflix") {
     if (statusCode === 200 || statusCode === 301 || statusCode === 302) {
-      return { ok: true, status: "ok", detail: "Full Unlock" };
+      return { ok: true, status: "ok", region, detail: "Full Unlock" };
     }
     if (statusCode === 404) {
-      return { ok: true, status: "originals_only", detail: "Originals Only (404)" };
+      return { ok: true, status: "originals_only", region, detail: "Originals Only (404)" };
     }
     if (statusCode === 403) {
-      return { ok: false, status: "geo_blocked", detail: "Blocked (403)" };
+      return { ok: false, status: "geo_blocked", region, detail: "Blocked (403)" };
     }
   } else if (serviceKey === "youtube") {
     const geoBlocked =
       lowerBody.includes("not available in your country") ||
       lowerBody.includes("youtube premium is not available");
     if ((statusCode === 200 || statusCode === 301 || statusCode === 302) && !geoBlocked) {
-      return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
+      return { ok: true, status: "ok", region, detail: `Reachable (${statusCode})` };
     }
     if (geoBlocked || statusCode === 403 || statusCode === 451) {
-      return { ok: false, status: "geo_blocked", detail: "Geo-blocked" };
+      return { ok: false, status: "geo_blocked", region, detail: "Geo-blocked" };
     }
   } else {
     const geoBlocked =
@@ -131,16 +204,17 @@ export function evaluateMediaResponse(serviceKey, { statusCode, headers = {}, bo
       [200, 301, 302, 307, 308].includes(statusCode) &&
       !geoBlocked
     ) {
-      return { ok: true, status: "ok", detail: `Reachable (${statusCode})` };
+      return { ok: true, status: "ok", region, detail: `Reachable (${statusCode})` };
     }
     if (statusCode === 403 || statusCode === 451 || geoBlocked) {
-      return { ok: false, status: "geo_blocked", detail: `Geo-blocked (${statusCode})` };
+      return { ok: false, status: "geo_blocked", region, detail: `Geo-blocked (${statusCode})` };
     }
   }
 
   return {
     ok: false,
     status: "unexpected",
+    region,
     detail: `Unexpected HTTP ${statusCode}`
   };
 }
@@ -218,7 +292,7 @@ export async function checkMediaService({
     const remaining = Math.max(500, timeoutMs - (Date.now() - startedAt));
     const resp = await requestThroughSocket(socket, urlObj, remaining, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; proxy-check-cli/0.4.4)"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
       },
       tlsOptions: tlsOptions || undefined
     });
@@ -232,6 +306,7 @@ export async function checkMediaService({
       status: evalResult.status,
       httpStatus: resp.statusCode,
       latencyMs: Date.now() - startedAt,
+      region: evalResult.region || null,
       detail: evalResult.detail
     };
   } catch (err) {

@@ -452,18 +452,32 @@ export function extractIpIntel(payload) {
   if (!payload || typeof payload !== "object") {
     return {
       ...geo,
+      countryName: null,
       region: null,
       org: null,
+      asName: null,
+      zip: null,
+      latitude: null,
+      longitude: null,
       timezone: null,
+      timezoneOffset: null,
       rdns: null,
       asnType: null,
       companyType: null,
       rirCountry: null,
+      usageType: null,
+      addressType: null,
+      cidr: null,
+      domain: null,
+      isNativeHint: null,
+      sources: null,
+      purity: null,
       providerRiskScore: null,
       flags: {
         isDatacenter: null,
         isMobile: null,
         isProxy: null,
+        isResidentialProxy: null,
         isVpn: null,
         isTor: null,
         isAbuser: null,
@@ -479,21 +493,51 @@ export function extractIpIntel(payload) {
   const asnObj = payload.asn && typeof payload.asn === "object" ? payload.asn : null;
   const companyObj = payload.company && typeof payload.company === "object" ? payload.company : null;
 
+  const countryName =
+    (typeof payload.country === "string" && payload.country.trim().length > 2
+      ? payload.country.trim()
+      : null) ||
+    (typeof loc?.country === "string" && loc.country.trim().length > 2
+      ? loc.country.trim()
+      : null) ||
+    (typeof payload.country_name === "string" && payload.country_name.trim()
+      ? payload.country_name.trim()
+      : null) ||
+    null;
   const region = loc?.state || payload.regionName || payload.region || null;
+  const asName = typeof payload.asName === "string" && payload.asName.trim()
+    ? payload.asName.trim()
+    : null;
   const org =
     payload.connection?.org ||
-    payload.asName ||
+    asName ||
     (typeof payload.isp === "object" ? payload.isp?.org : null) ||
     companyObj?.name ||
     (typeof payload.company === "string" ? payload.company : null) ||
     payload.org ||
     geo.isp ||
     null;
+  const zip =
+    (typeof payload.zip === "string" && payload.zip.trim() ? payload.zip.trim() : null) ||
+    (typeof payload.postal === "string" && payload.postal.trim() ? payload.postal.trim() : null) ||
+    (typeof loc?.zip === "string" && loc.zip.trim() ? loc.zip.trim() : null) ||
+    (typeof loc?.postal_code === "string" && loc.postal_code.trim() ? loc.postal_code.trim() : null) ||
+    null;
+  const numOrNull = (val) =>
+    typeof val === "number" && Number.isFinite(val) ? val : null;
+  const latitude = numOrNull(payload.latitude ?? loc?.latitude);
+  const longitude = numOrNull(payload.longitude ?? loc?.longitude);
   const timezone =
     loc?.timezone ||
     (typeof payload.timezone === "string"
       ? payload.timezone
       : payload.timezone?.name || payload.timezone?.id || payload.timezone?.offset) ||
+    null;
+  const timezoneOffset =
+    (payload.timezone && typeof payload.timezone === "object" && typeof payload.timezone.offset === "string"
+      ? payload.timezone.offset.trim() || null
+      : null) ||
+    (typeof loc?.timezone_offset === "string" ? loc.timezone_offset.trim() || null : null) ||
     null;
   const rdns = payload.reverse || payload.hostname || payload.rdns || null;
   const asnType =
@@ -568,9 +612,15 @@ export function extractIpIntel(payload) {
 
   return {
     ...geo,
+    countryName,
     region,
     org,
+    asName,
+    zip,
+    latitude,
+    longitude,
     timezone,
+    timezoneOffset,
     rdns,
     asnType,
     companyType,
@@ -714,6 +764,12 @@ export function classifyIpProfile(intel = {}) {
       isNative,
       rirCountry,
       rdns,
+      asnType: asnType || null,
+      companyType: companyType || null,
+      usageType: intel.usageType || null,
+      addressType: intel.addressType || null,
+      cidr: intel.cidr || null,
+      domain: intel.domain || null,
       purity: {
         purityPercent: typeof purity.purityPercent === "number" ? purity.purityPercent : 100 - score,
         riskPercent: score,
@@ -729,9 +785,11 @@ export function classifyIpProfile(intel = {}) {
         isDatacenter: Boolean(isDatacenter),
         isMobile: Boolean(isMobile),
         isProxy: Boolean(isProxy),
+        isResidentialProxy: Boolean(flags.isResidentialProxy),
         isVpn: Boolean(isVpn),
         isTor: Boolean(isTor),
-        isAbuser: Boolean(isAbuser)
+        isAbuser: Boolean(isAbuser),
+        isCrawler: Boolean(flags.isCrawler)
       },
       reasons
     };
@@ -870,15 +928,23 @@ export function classifyIpProfile(intel = {}) {
     isNative,
     rirCountry,
     rdns,
+    asnType: asnType || null,
+    companyType: companyType || null,
+    usageType: intel.usageType || null,
+    addressType: intel.addressType || null,
+    cidr: intel.cidr || null,
+    domain: intel.domain || null,
     risk: {
       score,
       level: riskLevel,
       isDatacenter: Boolean(isDatacenter),
       isMobile: Boolean(isMobile),
       isProxy: Boolean(flags.isProxy),
+      isResidentialProxy: Boolean(flags.isResidentialProxy),
       isVpn: Boolean(flags.isVpn),
       isTor: Boolean(isTor),
-      isAbuser: Boolean(isAbuser)
+      isAbuser: Boolean(isAbuser),
+      isCrawler: Boolean(flags.isCrawler)
     },
     reasons
   };
@@ -924,7 +990,7 @@ export async function lookupRirCountry(
   try {
     const url = `${rirEndpointBase}${encodeURIComponent(ip)}`;
     const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.6" },
+      headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.5.0" },
       signal: AbortSignal.timeout(timeoutMs)
     });
     if (!res.ok) return null;
@@ -999,6 +1065,14 @@ export function computeIpGrade(row = {}) {
     }
   }
 
+  if (row.media && typeof row.media.total === "number" && row.media.total > 0) {
+    if (row.media.passed === row.media.total) {
+      score += 2;
+    } else if (row.media.passed === 0) {
+      score -= 4;
+    }
+  }
+
   score = Math.max(0, Math.min(100, Math.round(score)));
 
   let grade;
@@ -1028,6 +1102,10 @@ export function computeIpGrade(row = {}) {
     if (row.isNative === false) summary = "Broadcast Residential";
     else if (riskScore <= 15) summary = "Clean Native Residential";
     else summary = "Residential Broadband";
+  } else if (row.dualIsp || row.ipCategory === "residential") {
+    if (row.isNative === false) summary = "Broadcast Dual-ISP Residential";
+    else if (riskScore <= 15) summary = "Clean Dual-ISP Residential";
+    else summary = "Dual-ISP Residential";
   } else if (row.ipCategory === "mobile") {
     summary = row.isNative === false ? "Broadcast Mobile" : "Native Mobile";
   } else if (row.ipCategory === "isp") {
@@ -1043,6 +1121,180 @@ export function computeIpGrade(row = {}) {
   }
 
   return { grade, score, summary };
+}
+
+function formatUtcOffset(offsetMinutesEast) {
+  const sign = offsetMinutesEast >= 0 ? "+" : "-";
+  const abs = Math.abs(Math.round(offsetMinutesEast));
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  return `${sign}${hh}:${mm}`;
+}
+
+function parseUtcOffsetMinutes(offsetStr) {
+  if (!offsetStr || typeof offsetStr !== "string") return null;
+  const m = offsetStr.trim().match(/^([+-])(\d{1,2})(?::?(\d{2}))?$/);
+  if (!m) return null;
+  const sign = m[1] === "-" ? -1 : 1;
+  const hours = Number(m[2]);
+  const mins = Number(m[3] || "0");
+  if (!Number.isFinite(hours) || !Number.isFinite(mins)) return null;
+  return sign * (hours * 60 + mins);
+}
+
+/**
+ * Compare the egress IP timezone/offset against the local system timezone.
+ */
+export function inspectTimezoneAlignment(ipTimezone = null, ipOffset = null) {
+  let localTimezone = null;
+  let localOffset = null;
+  try {
+    localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    localTimezone = null;
+  }
+  const localMinutesEast = -new Date().getTimezoneOffset();
+  localOffset = formatUtcOffset(localMinutesEast);
+
+  let aligned = null;
+  const ipMinutesEast = parseUtcOffsetMinutes(ipOffset);
+  if (ipMinutesEast !== null) {
+    aligned = ipMinutesEast === localMinutesEast;
+  } else if (ipTimezone && localTimezone) {
+    aligned = ipTimezone.toLowerCase() === localTimezone.toLowerCase();
+  }
+
+  return {
+    ipTimezone: ipTimezone || null,
+    ipOffset: ipOffset || null,
+    localTimezone,
+    localOffset,
+    aligned
+  };
+}
+
+const AI_API_KEYS = new Set(["openai", "claude", "gemini", "grok", "muse", "mistral", "openrouter", "groq", "cohere", "deepseek"]);
+const AI_WEB_KEYS = new Set(["chatgpt", "claude-web", "perplexity", "grok-web", "muse-web"]);
+
+/**
+ * Synthesize a structured diagnostic verdict and suitability matrix for reports.
+ */
+export function buildDiagnosticVerdict(row = {}, { share = false } = {}) {
+  const aiServices = Array.isArray(row.ai?.services) ? row.ai.services : [];
+  const apiList = aiServices.filter((s) => AI_API_KEYS.has(s.service));
+  const webList = aiServices.filter((s) => AI_WEB_KEYS.has(s.service));
+
+  let aiApi = "Untested";
+  if (apiList.length > 0) {
+    const okCount = apiList.filter((s) => s.ok).length;
+    if (okCount === apiList.length) aiApi = `Optimal (${okCount}/${apiList.length})`;
+    else if (okCount > 0) aiApi = `Partial (${okCount}/${apiList.length})`;
+    else aiApi = `Blocked (0/${apiList.length})`;
+  }
+
+  let aiWeb = "Untested";
+  const cfBlocked = webList.filter((s) => !s.ok && s.status === "cf_challenge");
+  if (webList.length > 0) {
+    const okCount = webList.filter((s) => s.ok).length;
+    if (okCount === webList.length) aiWeb = `Optimal (${okCount}/${webList.length})`;
+    else if (cfBlocked.length > 0) aiWeb = `CF Challenge (${okCount}/${webList.length})`;
+    else aiWeb = `Restricted (${okCount}/${webList.length})`;
+  }
+
+  let streaming = "Untested";
+  if (row.media && typeof row.media.total === "number" && row.media.total > 0) {
+    const hasOrig = (row.media.services || []).some((s) => s.status === "originals_only");
+    if (row.media.passed === row.media.total && !hasOrig) {
+      streaming = `Full Unlock (${row.media.passed}/${row.media.total})`;
+    } else if (row.media.passed > 0) {
+      streaming = `Partial (${row.media.passed}/${row.media.total})`;
+    } else {
+      streaming = `Restricted (0/${row.media.total})`;
+    }
+  }
+
+  const riskScore = typeof row.risk?.score === "number" ? row.risk.score : 25;
+  const hasSevereFlag = Boolean(row.risk?.isTor || row.risk?.isVpn || row.risk?.isProxy || row.risk?.isAbuser);
+  let accountSafety = "Moderate";
+  if (hasSevereFlag || riskScore > 50) {
+    accountSafety = "Low (Flagged Risk)";
+  } else if ((row.isResidential || row.ipCategory === "isp") && riskScore <= 20) {
+    accountSafety = row.isNative === false ? "Good (Broadcast ISP)" : "High (Clean Native)";
+  } else if (row.ipCategory === "datacenter") {
+    accountSafety = "Moderate (Datacenter)";
+  } else if (riskScore <= 20) {
+    accountSafety = "Good (Low Risk)";
+  }
+
+  const notices = [];
+  if (cfBlocked.length > 0) {
+    notices.push(`${cfBlocked.map((s) => s.label || s.service).join(", ")} triggered Cloudflare challenge.`);
+  }
+  const otherAiBlocked = aiServices.filter((s) => !s.ok && s.status !== "cf_challenge");
+  if (otherAiBlocked.length > 0) {
+    notices.push(`${otherAiBlocked.map((s) => s.label || s.service).join(", ")} reported blocked/restricted.`);
+  }
+  if (row.dualStack?.mismatch) {
+    notices.push(
+      `Dual-stack country mismatch: IPv4 (${row.dualStack.ipv4?.country}) != IPv6 (${row.dualStack.ipv6?.country}).`
+    );
+  }
+  if (row.dns?.status === "mismatch") {
+    notices.push("DNS exit differs from IP country (potential DNS leak).");
+  }
+  if (!share && row.timezoneCheck?.aligned === false) {
+    notices.push(
+      `System timezone (${row.timezoneCheck.localTimezone || row.timezoneCheck.localOffset}) differs from IP timezone (${row.timezoneCheck.ipTimezone || row.timezoneCheck.ipOffset}).`
+    );
+  }
+  if (!share && Array.isArray(row.detectedLocalProxies) && row.detectedLocalProxies.length > 0) {
+    const first = row.detectedLocalProxies[0];
+    notices.push(
+      `Active local proxy detected (${first.app} :${first.port}); run 'proxy-check scan' to compare.`
+    );
+  }
+
+  const gradeSummary = row.grade?.summary || row.label || "IP egress";
+  const parts = [];
+  if (row.isNative === true && (row.isResidential || row.dualIsp || row.ipCategory === "isp")) {
+    parts.push(`Native ${gradeSummary.toLowerCase()} egress`);
+  } else {
+    parts.push(`${gradeSummary} egress`);
+  }
+
+  if (row.ai?.total > 0 && row.ai.passed === row.ai.total) {
+    parts.push("full AI unlock");
+  } else if (row.ai?.total > 0) {
+    parts.push(`AI ${row.ai.passed}/${row.ai.total} reachable`);
+  }
+
+  if (row.media?.total > 0 && row.media.passed === row.media.total) {
+    parts.push("streaming unlocked");
+  } else if (row.media?.total > 0) {
+    parts.push(`streaming ${row.media.passed}/${row.media.total}`);
+  }
+
+  let headline = `${parts.join(", ")}.`;
+  if (cfBlocked.length > 0) {
+    headline += ` Note: ${cfBlocked.map((s) => s.label || s.service).join(", ")} hit CF challenge.`;
+  } else if (row.dns?.status === "mismatch") {
+    headline += " Note: DNS exit differs from IP country.";
+  } else if (row.dualStack?.mismatch) {
+    headline += " Note: dual-stack IPv4/IPv6 country mismatch.";
+  } else if (!share && row.timezoneCheck?.aligned === false) {
+    headline += " Note: local timezone offset differs from IP.";
+  }
+
+  return {
+    headline,
+    suitability: {
+      aiApi,
+      aiWeb,
+      streaming,
+      accountSafety
+    },
+    notices
+  };
 }
 
 function buildCustomIpUrl(endpoint, ip) {
@@ -1115,7 +1367,7 @@ export async function checkIp(ip, options = {}) {
   for (const candidate of candidates) {
     try {
       const res = await fetch(candidate.url, {
-        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.4.6" },
+        headers: { Accept: "application/json", "User-Agent": "anbolink-proxy-check/0.5.0" },
         signal: AbortSignal.timeout(timeoutMs)
       });
       if (!res.ok) {
@@ -1194,9 +1446,10 @@ export async function checkIp(ip, options = {}) {
   }
 
   const profile = classifyIpProfile(intel);
+  const timezoneCheck = inspectTimezoneAlignment(intel.timezone, intel.timezoneOffset);
   const grade = computeIpGrade(profile);
 
-  return {
+  const result = {
     mode: "ip",
     proxy: trimmed,
     protocol: "ip",
@@ -1206,15 +1459,24 @@ export async function checkIp(ip, options = {}) {
     provider: usedCandidate.provider,
     ip: intel.ip,
     country: intel.country,
+    countryName: intel.countryName,
     city: intel.city,
     region: intel.region,
+    zip: intel.zip,
+    latitude: intel.latitude,
+    longitude: intel.longitude,
     asn: intel.asn,
+    asName: intel.asName,
     isp: intel.isp,
     org: intel.org,
     timezone: intel.timezone,
+    timezoneOffset: intel.timezoneOffset,
+    timezoneCheck,
     ...profile,
     grade,
     attempts: 1,
     error: null
   };
+  result.verdict = buildDiagnosticVerdict(result);
+  return result;
 }

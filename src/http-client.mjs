@@ -98,6 +98,7 @@ function tryParseHttpResponse(raw, { allowCloseDelimited = false } = {}) {
  * Open a direct TCP socket to targetHost:targetPort with timeout.
  */
 export function openDirectTcp(host, port, timeoutMs = 8000, options = {}) {
+  const startedAt = Date.now();
   return new Promise((resolve, reject) => {
     const connOpts = { host, port };
     if (options.family === 4 || options.family === 6) {
@@ -117,6 +118,7 @@ export function openDirectTcp(host, port, timeoutMs = 8000, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      socket.__tcpMs = Date.now() - startedAt;
       resolve(socket);
     });
 
@@ -143,6 +145,10 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000, reqOption
 
   return new Promise((resolve, reject) => {
     let settled = false;
+    let tlsMs = null;
+    let reqSentAt = null;
+    let ttfbMs = null;
+    const tlsStartedAt = isHttps ? Date.now() : null;
     const chunks = [];
 
     const transport = isHttps
@@ -164,7 +170,10 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000, reqOption
         statusCode: parsed.statusCode,
         headers: parsed.headers,
         body: parsed.body,
-        probeMs: Date.now() - startedAt
+        probeMs: Date.now() - startedAt,
+        tcpMs: typeof socket.__tcpMs === "number" ? socket.__tcpMs : null,
+        tlsMs,
+        ttfbMs
       });
     };
 
@@ -181,9 +190,12 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000, reqOption
     }, timeoutMs);
 
     const sendRequest = () => {
+      if (isHttps && tlsStartedAt !== null && tlsMs === null) {
+        tlsMs = Date.now() - tlsStartedAt;
+      }
       const mergedHeaders = {
         Host: urlObj.host,
-        "User-Agent": "anbolink-proxy-check/0.4.4",
+        "User-Agent": "anbolink-proxy-check/0.5.0",
         Accept: "application/json, text/html;q=0.9, */*;q=0.8",
         "Accept-Encoding": "identity",
         Connection: "close",
@@ -196,11 +208,15 @@ export function requestThroughSocket(socket, urlObj, timeoutMs = 8000, reqOption
         }
       }
       reqLines.push("", "");
+      reqSentAt = Date.now();
       transport.write(reqLines.join("\r\n"));
     };
 
     transport.on("data", (chunk) => {
       if (settled) return;
+      if (ttfbMs === null && reqSentAt !== null) {
+        ttfbMs = Date.now() - reqSentAt;
+      }
       chunks.push(chunk);
       const parsed = tryParseHttpResponse(Buffer.concat(chunks), { allowCloseDelimited: false });
       if (parsed) {

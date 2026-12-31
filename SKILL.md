@@ -15,8 +15,12 @@ All proxy handshakes run locally and passwords are always redacted as `***` in t
 # Check current machine IP + Grade + AI unlocks + IPv4/IPv6 dual-stack
 npx -y @anbowork/proxy-check-cli --json
 
-# Screenshot-friendly masked report (masks IPs, hides rDNS/local DNS)
+# Screenshot-friendly masked report (masks IPs, hides rDNS/system DNS/ZIP/local hints)
 npx -y @anbowork/proxy-check-cli --share
+
+# Export zero-dependency vector PDF or print-ready HTML diagnostic report
+npx -y @anbowork/proxy-check-cli --pdf
+npx -y @anbowork/proxy-check-cli --report report.html --share
 
 # Bypass shell proxy env vars and check direct egress
 npx -y @anbowork/proxy-check-cli --direct --json
@@ -50,5 +54,5 @@ npx -y @anbowork/proxy-check-cli -f proxies.txt \
 ## Tips for AI Agents
 
 - Always pass `--json` when parsing results programmatically.
-- Use `--no-ai` when you only need fast IP/ASN classification without AI endpoint probes.
+- Use `--no-ai` / `--no-media` when you only need fast IP/ASN classification without unlock probes.
 - Never print raw credentials from proxy files; the CLI already masks them as `***`.

@@ -6,7 +6,8 @@ import {
   AI_SERVICE_ALIASES,
   checkAiAccess,
   DEFAULT_AI_SERVICES,
-  parseAiServicesArg
+  parseAiServicesArg,
+  REPORT_AI_SERVICES
 } from "./ai-check.mjs";
 import {
   computeLatencyStats,
@@ -16,6 +17,7 @@ import {
   sortCheckResults
 } from "./filter.mjs";
 import {
+  buildDiagnosticVerdict,
   checkIp,
   DEFAULT_ENDPOINT,
   maskIpAddress,
@@ -36,7 +38,8 @@ import {
   parseProxyText
 } from "./parser.mjs";
 import { checkDirect, checkProxy } from "./probe.mjs";
-import { scanLocalProxies } from "./scanner.mjs";
+import { writeReportFile } from "./report.mjs";
+import { COMMON_LOCAL_PORTS, probeLocalPort, scanLocalProxies } from "./scanner.mjs";
 
 export { computeLatencyStats, sortCheckResults };
 
@@ -223,13 +226,16 @@ IP Intelligence, AI & Media:
       --ip <addr>            Inspect an IP directly (repeatable)
       --ip-file <path>       Read IP addresses from file (- for STDIN)
       --deep                 Run rDNS (PTR) + RIR registry native-origin verification
-      --ai [services]        Test AI platforms (default: ${DEFAULT_AI_SERVICES.join(",")}; or 'all')
+      --ai [services]        Test AI platforms (default report: ${REPORT_AI_SERVICES.length} API+Web; or 'all')
                              Supported: ${Object.keys(AI_SERVICES).join(", ")}
       --no-ai                Skip default AI unlock probes in self-check / scan mode
       --media [services]     Test streaming unlocks (default: ${DEFAULT_MEDIA_SERVICES.join(",")}; or 'all')
+      --no-media             Skip default streaming unlock probes in self-check mode
       --probe-url <url>      Probe a custom HTTP/HTTPS URL (repeatable)
       --check-rotation       Probe exit IP twice to detect static vs rotating proxies
-      --share                Mask IPs, omit rDNS/local DNS, and add footer for sharing
+      --pdf [path]           Save vector PDF diagnostic report (default: proxy-check-report.pdf)
+      --report <path>        Save diagnostic report (.pdf or .html)
+      --share                Mask IPs, omit rDNS/system DNS/ZIP/local hints for sharing
       --mask-ip              Mask IP addresses in terminal output
 
 Filtering, Sorting & Export:
@@ -269,6 +275,9 @@ export function parseCliArgs(argv) {
     ai: null,
     noAi: false,
     media: null,
+    noMedia: false,
+    pdf: null,
+    report: null,
     probeUrls: [],
     checkRotation: false,
     share: false,
@@ -347,6 +356,14 @@ export function parseCliArgs(argv) {
       opts.media = parseMediaServicesArg(arg.slice(8));
       continue;
     }
+    if (arg.startsWith("--pdf=")) {
+      opts.pdf = arg.slice(6) || "proxy-check-report.pdf";
+      continue;
+    }
+    if (arg.startsWith("--report=")) {
+      opts.report = arg.slice(9);
+      continue;
+    }
 
     switch (arg) {
       case "-h":
@@ -412,6 +429,20 @@ export function parseCliArgs(argv) {
         } else {
           opts.media = [...DEFAULT_MEDIA_SERVICES];
         }
+        break;
+      case "--no-media":
+        opts.noMedia = true;
+        break;
+      case "--pdf":
+        if (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
+          i += 1;
+          opts.pdf = argv[i];
+        } else {
+          opts.pdf = "proxy-check-report.pdf";
+        }
+        break;
+      case "--report":
+        opts.report = nextValue();
         break;
       case "--share":
         opts.share = true;
@@ -615,164 +646,521 @@ export function formatAiTable(services, { color = false } = {}) {
   return lines.join("\n");
 }
 
+const ANSI_RE = /\x1b\[[0-9;]*m/g;
+
+function visibleLen(str) {
+  return String(str ?? "").replace(ANSI_RE, "").length;
+}
+
+function truncateVisible(str, maxWidth) {
+  const s = String(str ?? "");
+  if (visibleLen(s) <= maxWidth) return s;
+  if (maxWidth <= 3) return s.replace(ANSI_RE, "").slice(0, Math.max(0, maxWidth));
+  const plain = s.replace(ANSI_RE, "");
+  return `${plain.slice(0, maxWidth - 3)}...`;
+}
+
+function padRightVisible(str, width) {
+  const s = truncateVisible(str, width);
+  const gap = Math.max(0, width - visibleLen(s));
+  return `${s}${" ".repeat(gap)}`;
+}
+
+function formatPurityBar(percent, { color = false, width = 20 } = {}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const filled = Math.round((clamped / 100) * width);
+  const bar = `${"█".repeat(filled)}${"░".repeat(width - filled)}`;
+  if (!color) return bar;
+  const code = clamped >= 80 ? "32" : clamped >= 60 ? "33" : "31";
+  return paint(true, code, bar);
+}
+
+function formatPurityTier(tier, purityPct) {
+  if (tier) {
+    const map = {
+      very_clean: "Very Clean",
+      clean: "Clean",
+      moderate: "Moderate",
+      suspicious: "Suspicious",
+      risky: "Risky",
+      high_risk: "High Risk"
+    };
+    return map[String(tier).toLowerCase()] || String(tier).replaceAll("_", " ");
+  }
+  if (purityPct >= 90) return "Very Clean";
+  if (purityPct >= 75) return "Clean";
+  if (purityPct >= 55) return "Moderate";
+  return "Risky";
+}
+
+function formatRiskSignalsLine(risk = {}, { color = false } = {}) {
+  const items = [
+    { ok: risk.isProxy !== true, okTxt: "No Proxy", badTxt: "Proxy", badCode: "31" },
+    { ok: risk.isVpn !== true, okTxt: "No VPN", badTxt: "VPN", badCode: "31" },
+    { ok: risk.isTor !== true, okTxt: "No Tor", badTxt: "Tor", badCode: "31" },
+    {
+      ok: risk.isResidentialProxy !== true,
+      okTxt: "No Resi",
+      badTxt: "Resi-Proxy",
+      badCode: "31"
+    },
+    { ok: risk.isAbuser !== true, okTxt: "No Abuse", badTxt: "Abuse", badCode: "31" },
+    { ok: risk.isDatacenter !== true, okTxt: "No DC", badTxt: "Hosting", badCode: "33" }
+  ];
+  return items
+    .map((it) => {
+      if (it.ok) return `${paint(color, "32", "✓")} ${it.okTxt}`;
+      return `${paint(color, it.badCode, "!")} ${paint(color, it.badCode, it.badTxt)}`;
+    })
+    .join("  ");
+}
+
+function formatMatrixCell(item, colWidth, { color = false } = {}) {
+  if (!item) return " ".repeat(colWidth);
+  let sym = paint(color, "31", "✗");
+  if (item.ok && item.status === "originals_only") sym = paint(color, "33", "!");
+  else if (item.ok) sym = paint(color, "32", "✓");
+  else if (item.status === "cf_challenge") sym = paint(color, "33", "!");
+
+  const rawName = String(item.label || item.service || "");
+  const name = rawName.length > 13 ? `${rawName.slice(0, 12)}.` : rawName.padEnd(13);
+
+  let statusTag = "";
+  let statusColor = null;
+  if (item.ok) {
+    if (item.status === "originals_only") {
+      statusTag = "ORIG";
+      statusColor = "33";
+    } else if (item.region) {
+      statusTag = `[${item.region}]`;
+      statusColor = "32";
+    } else if (item.httpStatus != null) {
+      statusTag = String(item.httpStatus);
+      statusColor = "90";
+    } else {
+      statusTag = "OK";
+      statusColor = "32";
+    }
+  } else if (item.status === "cf_challenge") {
+    statusTag = "CF";
+    statusColor = "33";
+  } else if (item.status === "geo_blocked") {
+    statusTag = "GEO";
+    statusColor = "31";
+  } else if (item.status === "rate_limited") {
+    statusTag = "429";
+    statusColor = "31";
+  } else {
+    statusTag = item.httpStatus != null ? String(item.httpStatus) : "ERR";
+    statusColor = "31";
+  }
+
+  const latText = Number.isFinite(item.latencyMs) ? `${item.latencyMs}ms` : "";
+  const statusPadded = statusTag.padEnd(5);
+  const statusDisp = statusColor ? paint(color, statusColor, statusPadded) : statusPadded;
+  const latDisp = latText ? paint(color, "90", latText.padStart(6)) : "      ";
+
+  const cell = `${sym} ${name} ${statusDisp} ${latDisp}`;
+  return padRightVisible(cell, colWidth);
+}
+
 export function formatDetailCard(row, { color = false, share = false, maskIp = false } = {}) {
   const shouldMask = Boolean(maskIp || share);
-  const displayIp = (ip) => (shouldMask ? maskIpAddress(ip) : ip);
+  const displayIp = (ip) => (!ip ? "-" : shouldMask ? maskIpAddress(ip) : ip);
+  const INNER_W = 76;
+
+  const boxTop = () => paint(color, "90", `╭${"─".repeat(INNER_W + 2)}╮`);
+  const boxBottom = () => paint(color, "90", `╰${"─".repeat(INNER_W + 2)}╯`);
+  const boxDivider = (label = "") => {
+    if (!label) return paint(color, "90", `├${"─".repeat(INNER_W + 2)}┤`);
+    const prefix = `├── ${label} `;
+    const rest = Math.max(0, INNER_W + 3 - visibleLen(prefix));
+    return (
+      paint(color, "90", "├── ") +
+      paint(color, "1;36", label) +
+      paint(color, "90", ` ${"─".repeat(rest)}┤`)
+    );
+  };
+  const boxLine = (content = "") => {
+    const padded = padRightVisible(content, INNER_W);
+    return `${paint(color, "90", "│")} ${padded} ${paint(color, "90", "│")}`;
+  };
+  const boxSplitLine = (left, right) => {
+    const gap = INNER_W - visibleLen(left) - visibleLen(right);
+    if (gap >= 1) {
+      return boxLine(`${left}${" ".repeat(gap)}${right}`);
+    }
+    return boxLine(`${truncateVisible(left, INNER_W - visibleLen(right) - 2)}  ${right}`);
+  };
+  const kvLine = (label, value) => {
+    const labelStr = paint(color, "90", label.padEnd(11));
+    return boxLine(`${labelStr} ${value}`);
+  };
 
   let title;
+  const maskProxyText = (raw) =>
+    shouldMask && raw
+      ? String(raw).replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (m) => maskIpAddress(m))
+      : raw;
   if (row.mode === "ip") {
     title = `IP Inspection · ${displayIp(row.proxy || row.ip || "-")}`;
-  } else if (row.viaEnvProxy) {
-    title = `Current IP · via $${row.viaEnvProxy} (${row.proxy})`;
+  } else if (row.mode === "endpoint") {
+    const pDisp = maskProxyText(row.proxy);
+    title = row.viaEnvProxy
+      ? `Current IP · via $${row.viaEnvProxy} (${pDisp})`
+      : `Proxy Inspection · ${pDisp}`;
   } else {
     title = "Current IP · Direct";
   }
+
+  const lines = [boxTop()];
+
   if (!row.ok) {
-    title = `${title} (FAILED)`;
-  } else if (row.grade) {
-    const badge = `[${row.grade.grade} · ${row.grade.score}/100]`;
-    title = `${title}  ${paint(color, gradeColorCode(row.grade.grade), badge)}`;
+    lines.push(
+      boxSplitLine(
+        paint(color, "1;31", "PROXY-CHECK DIAGNOSTIC REPORT"),
+        paint(color, "1;31", "[FAILED]")
+      )
+    );
+    lines.push(boxLine(paint(color, "31", title)));
+    lines.push(boxDivider());
+    lines.push(kvLine("Error", paint(color, "31", row.error || "failed")));
+    lines.push(boxBottom());
+    return lines.join("\n");
   }
 
-  const lines = [
-    paint(color, row.ok ? "1;36" : "1;31", title),
-    paint(color, "90", "──────────────────────────────────────────")
-  ];
+  const badgeText = row.grade ? `[${row.grade.grade} · ${row.grade.score}/100]` : "[OK]";
+  const badgeColored = row.grade
+    ? paint(color, `1;${gradeColorCode(row.grade.grade)}`, badgeText)
+    : paint(color, "1;32", badgeText);
 
-  const rows = [];
-  if (!row.ok) {
-    rows.push(["Error", paint(color, "31", row.error || "failed")]);
-  } else {
-    if (row.grade) {
-      rows.push([
-        "Grade",
-        `${paint(color, gradeColorCode(row.grade.grade), row.grade.grade)} · ${row.grade.summary}`
-      ]);
+  lines.push(boxSplitLine(paint(color, "1", "PROXY-CHECK DIAGNOSTIC REPORT"), badgeColored));
+  lines.push(
+    boxSplitLine(
+      paint(color, "36", title),
+      row.grade?.summary
+        ? paint(color, gradeColorCode(row.grade.grade), row.grade.summary)
+        : ""
+    )
+  );
+
+  // 01 · IP & ROUTING INTELLIGENCE
+  lines.push(boxDivider("01 · IP & ROUTING INTELLIGENCE"));
+  const primaryFamily = net.isIP(row.ip || "");
+  const primaryLabel = primaryFamily === 6 ? "IPv6" : "IP";
+  if (row.ip) {
+    const ipExtras = [];
+    if (row.cidr) ipExtras.push(row.cidr);
+    if (row.addressType) ipExtras.push(row.addressType);
+    const ipVal = `${paint(color, "1", displayIp(row.ip))}${
+      ipExtras.length > 0 ? paint(color, "90", `  (${ipExtras.join(" · ")})`) : ""
+    }`;
+    lines.push(kvLine(primaryLabel, ipVal));
+  }
+
+  if (row.dualStack) {
+    const otherLabel = primaryFamily === 4 ? "IPv6" : "IPv4";
+    const otherEntry = primaryFamily === 4 ? row.dualStack.ipv6 : row.dualStack.ipv4;
+    if (otherEntry?.ip) {
+      const suffix = otherEntry.country ? ` (${otherEntry.country})` : "";
+      lines.push(kvLine(otherLabel, `${displayIp(otherEntry.ip)}${suffix}`));
+    } else if (row.mode === "direct") {
+      lines.push(
+        kvLine(
+          otherLabel,
+          paint(color, "90", primaryFamily === 4 ? "Disabled (IPv4-only)" : "Disabled (IPv6-only)")
+        )
+      );
     }
-    if (row.ip) {
-      rows.push(["IP", paint(color, "1", displayIp(row.ip))]);
-    }
-    if (row.dualStack) {
-      const primaryIsV4 = net.isIP(row.ip || "") === 4;
-      const otherLabel = primaryIsV4 ? "IPv6" : "IPv4";
-      const otherEntry = primaryIsV4 ? row.dualStack.ipv6 : row.dualStack.ipv4;
-      if (otherEntry?.ip) {
-        const suffix = otherEntry.country ? ` (${otherEntry.country})` : "";
-        rows.push([otherLabel, `${displayIp(otherEntry.ip)}${suffix}`]);
+  }
+
+  const locationParts = [];
+  for (const part of [row.country, row.city, row.region]) {
+    if (part && !locationParts.includes(part)) locationParts.push(part);
+  }
+  if (locationParts.length > 0) {
+    const locExtras = [];
+    if (row.countryName && row.countryName !== row.country) locExtras.push(row.countryName);
+    if (!shouldMask && row.zip) locExtras.push(`ZIP ${row.zip}`);
+    const locStr = `${locationParts.join(" · ")}${
+      locExtras.length > 0 ? paint(color, "90", ` (${locExtras.join(" · ")})`) : ""
+    }`;
+    lines.push(kvLine("Location", locStr));
+  }
+
+  if (!shouldMask && typeof row.latitude === "number" && typeof row.longitude === "number") {
+    lines.push(kvLine("Coords", `${row.latitude.toFixed(4)}, ${row.longitude.toFixed(4)}`));
+  }
+
+  if (row.timezone) {
+    let tzStr = row.timezoneOffset
+      ? `${row.timezone} (UTC${row.timezoneOffset})`
+      : row.timezone;
+    if (!shouldMask && row.timezoneCheck) {
+      if (row.timezoneCheck.aligned === true) {
+        tzStr += `  ${paint(color, "32", "✓ Matches local")}`;
+      } else if (row.timezoneCheck.aligned === false) {
+        const ref = row.timezoneCheck.localTimezone || row.timezoneCheck.localOffset || "local";
+        tzStr += `  ${paint(color, "33", `! Local: ${ref}`)}`;
       }
     }
-    const locationParts = [];
-    for (const part of [row.country, row.city, row.region]) {
-      if (part && !locationParts.includes(part)) {
-        locationParts.push(part);
+    lines.push(kvLine("Timezone", tzStr));
+  }
+
+  const asnIsp = [row.asn, row.asName || row.isp].filter(Boolean).join(" ");
+  if (asnIsp) {
+    lines.push(
+      kvLine("ASN / ISP", `${asnIsp}${row.domain ? paint(color, "90", ` (${row.domain})`) : ""}`)
+    );
+  }
+
+  if (row.label) {
+    let catText =
+      row.isHomeBroadband && !row.label.toLowerCase().includes("home")
+        ? `${row.label} (Home Broadband)`
+        : row.label;
+    if (color) {
+      if (row.isHomeBroadband || row.dualIsp || row.ipCategory === "mobile") {
+        catText = paint(true, "32", catText);
+      } else if (row.ipCategory === "isp") {
+        catText = paint(true, "36", catText);
+      } else if (row.ipCategory === "datacenter") {
+        catText = paint(true, "33", catText);
+      } else if (row.ipCategory === "vpn_proxy") {
+        catText = paint(true, "31", catText);
       }
     }
-    if (locationParts.length > 0) {
-      rows.push(["Location", locationParts.join(" · ")]);
+    const typeParts = [];
+    if (row.asnType) typeParts.push(`ASN: ${row.asnType.toUpperCase()}`);
+    if (row.companyType) typeParts.push(`Co: ${row.companyType.toUpperCase()}`);
+    if (row.usageType) typeParts.push(`Use: ${row.usageType.toUpperCase()}`);
+    const typeSuffix =
+      typeParts.length > 0 ? paint(color, "90", `  [${typeParts.join(" · ")}]`) : "";
+    lines.push(kvLine("Category", `${catText}${typeSuffix}`));
+  }
+
+  if (row.ipOrigin && row.ipOrigin !== "unknown") {
+    let originText;
+    if (row.ipOrigin === "native") {
+      originText = row.rirCountry ? `Native (RIR: ${row.rirCountry})` : "Native";
+      if (color) originText = paint(true, "32", originText);
+    } else if (row.ipOrigin === "non_native") {
+      originText = "Non-native";
+      if (color) originText = paint(true, "33", originText);
+    } else {
+      originText =
+        row.rirCountry && row.country
+          ? `Broadcast (RIR: ${row.rirCountry} -> ${row.country})`
+          : row.rirCountry
+            ? `Broadcast (RIR: ${row.rirCountry})`
+            : "Broadcast";
+      if (color) originText = paint(true, "33", originText);
     }
-    const asnIsp = [row.asn, row.isp].filter(Boolean).join(" ");
-    if (asnIsp) {
-      rows.push(["ASN / ISP", asnIsp]);
+    lines.push(kvLine("Origin", originText));
+  }
+
+  if (!shouldMask && (row.rdns || row.mode === "direct")) {
+    lines.push(kvLine("rDNS", row.rdns || paint(color, "90", "None (no PTR record)")));
+  }
+
+  // 02 · PURITY & FRAUD RISK ASSESSMENT
+  lines.push(boxDivider("02 · PURITY & FRAUD RISK ASSESSMENT"));
+  const hasPurity = typeof row.purity?.purityPercent === "number";
+  const hasRisk = row.risk && typeof row.risk.score === "number";
+  if (hasPurity || hasRisk) {
+    const purityPct = hasPurity
+      ? Math.max(0, Math.min(100, Math.round(row.purity.purityPercent)))
+      : Math.max(0, Math.min(100, 100 - Math.round(row.risk.score)));
+    const pTier = formatPurityTier(row.purity?.tier, purityPct);
+    const bar = formatPurityBar(purityPct, { color, width: 20 });
+    lines.push(kvLine("Purity", `${bar}  ${purityPct}% (${pTier})`));
+  }
+  if (hasRisk) {
+    let riskText = `${row.risk.score}/100 (${row.risk.level})`;
+    if (color) {
+      const rCode =
+        row.risk.level === "low" ? "32" : row.risk.level === "medium" ? "33" : "31";
+      riskText = paint(true, rCode, riskText);
     }
-    if (row.label) {
-      let catText = row.isHomeBroadband ? `${row.label} (Home Broadband)` : row.label;
-      if (color) {
-        if (row.isHomeBroadband || row.ipCategory === "mobile") catText = paint(true, "32", catText);
-        else if (row.ipCategory === "isp") catText = paint(true, "36", catText);
-        else if (row.ipCategory === "datacenter") catText = paint(true, "33", catText);
-        else if (row.ipCategory === "vpn_proxy") catText = paint(true, "31", catText);
-      }
-      rows.push(["Category", catText]);
-    }
-    if (row.ipOrigin && row.ipOrigin !== "unknown") {
-      let originText;
-      if (row.ipOrigin === "native") {
-        originText = row.rirCountry ? `Native (RIR: ${row.rirCountry})` : "Native";
-        if (color) originText = paint(true, "32", originText);
-      } else if (row.ipOrigin === "non_native") {
-        originText = "Non-native";
-        if (color) originText = paint(true, "33", originText);
-      } else {
-        originText =
-          row.rirCountry && row.country
-            ? `Broadcast (RIR: ${row.rirCountry} -> ${row.country})`
-            : row.rirCountry
-              ? `Broadcast (RIR: ${row.rirCountry})`
-              : "Broadcast";
-        if (color) originText = paint(true, "33", originText);
-      }
-      rows.push(["Origin", originText]);
-    }
-    if (row.risk && typeof row.risk.score === "number") {
-      let riskText = `${row.risk.score}/100 (${row.risk.level})`;
-      if (color) {
-        const rCode =
-          row.risk.level === "low" ? "32" : row.risk.level === "medium" ? "33" : "31";
-        riskText = paint(true, rCode, riskText);
-      }
-      rows.push(["Risk", riskText]);
-    }
-    if (row.rdns && !shouldMask) {
-      rows.push(["rDNS", row.rdns]);
-    }
-    if (row.totalMs !== null && row.totalMs !== undefined) {
+    lines.push(kvLine("Risk", riskText));
+    lines.push(kvLine("Signals", formatRiskSignalsLine(row.risk, { color })));
+  }
+  if (Array.isArray(row.purity?.deductions) && row.purity.deductions.length > 0) {
+    const dStr = row.purity.deductions
+      .map((d) => `${d.key}(${d.delta > 0 ? `+${d.delta}` : d.delta})`)
+      .join(" · ");
+    lines.push(kvLine("Deductions", paint(color, "90", dStr)));
+  }
+
+  // 03 · NETWORK, DUAL-STACK & DNS DIAGNOSTICS
+  if (row.mode !== "ip") {
+    lines.push(boxDivider("03 · NETWORK, DUAL-STACK & DNS DIAGNOSTICS"));
+    const t = row.timings || {};
+    const latParts = [];
+    if (Number.isFinite(t.tcpMs)) latParts.push(`TCP ${t.tcpMs}ms`);
+    if (Number.isFinite(t.tlsMs)) latParts.push(`TLS ${t.tlsMs}ms`);
+    if (Number.isFinite(t.handshakeMs)) latParts.push(`Handshake ${t.handshakeMs}ms`);
+    if (Number.isFinite(t.dnsMs ?? row.dnsMs)) latParts.push(`DNS ${t.dnsMs ?? row.dnsMs}ms`);
+    if (latParts.length > 0) {
+      const apiSuffix = Number.isFinite(t.httpMs) ? paint(color, "90", `  (API ${t.httpMs}ms)`) : "";
+      lines.push(kvLine("RTT", `${latParts.join(" · ")}${apiSuffix}`));
+    } else if (row.totalMs !== null && row.totalMs !== undefined) {
       let latText = `${row.totalMs}ms`;
       if (row.mode === "direct" && row.dnsMs !== null && row.dnsMs !== undefined) {
         latText = `${row.totalMs}ms (DNS ${row.dnsMs}ms)`;
       } else if (row.handshakeMs !== null && row.handshakeMs !== undefined) {
         latText = `${row.totalMs}ms (handshake ${row.handshakeMs}ms)`;
       }
-      rows.push(["Latency", latText]);
+      lines.push(kvLine("Latency", latText));
     }
-    if (row.dnsIps?.length && !shouldMask) {
-      rows.push(["Local DNS", row.dnsIps.join(", ")]);
+
+    if (row.trace && (row.trace.tls || row.trace.colo)) {
+      const trParts = [];
+      if (row.trace.tls) trParts.push(row.trace.tls);
+      if (row.trace.colo) trParts.push(`Edge PoP: ${row.trace.colo}`);
+      if (row.trace.warp) trParts.push(`WARP: ${row.trace.warp}`);
+      lines.push(kvLine("Transport", trParts.join(" · ")));
     }
-    if (row.ai?.services?.length) {
-      rows.push(["AI Unlock", formatInlineProbes(row.ai, { color })]);
+
+    if (row.dns?.exitIp) {
+      const org = row.dns.exitOrg || row.dns.exitGeo || "";
+      const statusTxt =
+        row.dns.status === "mismatch"
+          ? paint(color, "31", "! Country Mismatch")
+          : paint(color, "32", "✓ No DNS Leak");
+      lines.push(
+        kvLine("DNS Exit", `${displayIp(row.dns.exitIp)}${org ? ` (${org})` : ""} - ${statusTxt}`)
+      );
+    } else if (row.dns?.status === "unavailable") {
+      lines.push(kvLine("DNS Exit", paint(color, "90", "Unavailable / Blocked")));
     }
-    if (row.media?.services?.length) {
-      rows.push(["Media", formatInlineProbes(row.media, { color })]);
+
+    if (!shouldMask && Array.isArray(row.dns?.systemServers) && row.dns.systemServers.length > 0) {
+      lines.push(kvLine("System DNS", row.dns.systemServers.join(", ")));
+    }
+
+    if (
+      !shouldMask &&
+      Array.isArray(row.detectedLocalProxies) &&
+      row.detectedLocalProxies.length > 0
+    ) {
+      const first = row.detectedLocalProxies[0];
+      const extra =
+        row.detectedLocalProxies.length > 1 ? ` +${row.detectedLocalProxies.length - 1}` : "";
+      lines.push(
+        kvLine(
+          "Local Proxy",
+          `${paint(color, "33", `${first.app} (:${first.port})${extra} active`)} · run 'proxy-check scan'`
+        )
+      );
+    }
+
+    if (row.dualStack?.mismatch) {
+      lines.push(
+        boxLine(
+          paint(
+            color,
+            "33",
+            `! Dual-stack mismatch: IPv4 (${row.dualStack.ipv4?.country}) != IPv6 (${row.dualStack.ipv6?.country}) - may trigger AI/geo blocks`
+          )
+        )
+      );
     }
   }
 
-  for (const [label, value] of rows) {
-    lines.push(`${paint(color, "90", label.padEnd(11))}  ${value}`);
+  // 04 · AI & STREAMING UNLOCK MATRIX
+  const hasAi = Boolean(row.ai?.services?.length);
+  const hasMedia = Boolean(row.media?.services?.length);
+  if (hasAi || hasMedia) {
+    const counts = [];
+    if (hasAi) counts.push(`AI ${row.ai.passed}/${row.ai.total}`);
+    if (hasMedia) counts.push(`Media ${row.media.passed}/${row.media.total}`);
+    lines.push(boxDivider(`04 · AI & STREAMING UNLOCKS (${counts.join(" · ")})`));
+
+    const richMetrics =
+      (row.ai?.services || []).some((s) => s.httpStatus !== undefined || Number.isFinite(s.latencyMs)) ||
+      (row.media?.services || []).some((s) => s.httpStatus !== undefined || Number.isFinite(s.latencyMs));
+
+    if (!richMetrics) {
+      if (hasAi) lines.push(kvLine("AI Unlock", formatInlineProbes(row.ai, { color })));
+      if (hasMedia) lines.push(kvLine("Media", formatInlineProbes(row.media, { color })));
+    } else {
+      const colW = 36;
+      const aiList = hasAi ? row.ai.services : [];
+      const mediaList = hasMedia ? row.media.services : [];
+
+      if (hasAi && hasMedia) {
+        const leftHdr = paint(color, "1", `AI PLATFORMS (${row.ai.passed}/${row.ai.total})`);
+        const rightHdr = paint(color, "1", `STREAMING & MEDIA (${row.media.passed}/${row.media.total})`);
+        lines.push(boxLine(`${padRightVisible(leftHdr, colW)}    ${padRightVisible(rightHdr, colW)}`));
+        const maxRows = Math.max(aiList.length, mediaList.length);
+        for (let i = 0; i < maxRows; i += 1) {
+          lines.push(
+            boxLine(
+              `${formatMatrixCell(aiList[i], colW, { color })}    ${formatMatrixCell(mediaList[i], colW, { color })}`
+            )
+          );
+        }
+      } else {
+        const list = hasAi ? aiList : mediaList;
+        const half = Math.ceil(list.length / 2);
+        const left = list.slice(0, half);
+        const right = list.slice(half);
+        for (let i = 0; i < half; i += 1) {
+          lines.push(
+            boxLine(
+              `${formatMatrixCell(left[i], colW, { color })}    ${formatMatrixCell(right[i], colW, { color })}`
+            )
+          );
+        }
+      }
+    }
   }
 
-  if (row.dualStack?.mismatch) {
-    lines.push("");
-    lines.push(
-      paint(
-        color,
-        "33",
-        `⚠ Dual-stack mismatch: IPv4 (${row.dualStack.ipv4?.country}) != IPv6 (${row.dualStack.ipv6?.country}) — may trigger AI/geo blocks`
-      )
-    );
+  // 05 · DIAGNOSTIC VERDICT
+  const verdict = row.verdict || buildDiagnosticVerdict(row, { share: shouldMask });
+  lines.push(boxDivider("05 · DIAGNOSTIC VERDICT"));
+  const suit = verdict.suitability || {};
+  const wrapLines = (text, maxW) => {
+    const words = String(text || "").split(/\s+/).filter(Boolean);
+    const out = [];
+    let cur = "";
+    for (const w of words) {
+      if (!cur) cur = w;
+      else if (cur.length + 1 + w.length <= maxW) cur += ` ${w}`;
+      else {
+        out.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) out.push(cur);
+    return out.length > 0 ? out : [""];
+  };
+  const suitText = [
+    `API ${suit.aiApi || "-"}`,
+    `Web ${suit.aiWeb || "-"}`,
+    `Media ${suit.streaming || "-"}`,
+    `Safety ${suit.accountSafety || "-"}`
+  ].join(" · ");
+  const suitWrapped = wrapLines(suitText, INNER_W - 12);
+  suitWrapped.forEach((part, idx) => {
+    lines.push(kvLine(idx === 0 ? "Suitability" : "", part));
+  });
+  if (verdict.headline) {
+    const vWrapped = wrapLines(verdict.headline, INNER_W - 12);
+    vWrapped.forEach((part, idx) => {
+      lines.push(kvLine(idx === 0 ? "Verdict" : "", paint(color, "32", part)));
+    });
   }
 
   if (row.viaEnvProxy) {
-    lines.push("");
-    lines.push(paint(color, "90", `Tip: pass --direct to bypass $${row.viaEnvProxy}`));
+    lines.push(boxLine(paint(color, "90", `Tip: pass --direct to bypass $${row.viaEnvProxy}`)));
   }
-
-  if (
-    row.ai?.services?.length > 5 ||
-    row.ai?.services?.some((s) => s.service === "custom")
-  ) {
-    lines.push("");
-    lines.push(formatAiTable(row.ai.services, { color }));
-    lines.push(
-      `\nAI Unlock: ${row.ai.passed}/${row.ai.total} reachable${
-        row.ai.failedServices?.length ? ` (blocked: ${row.ai.failedServices.join(", ")})` : ""
-      }`
-    );
-  }
-
   if (share) {
-    lines.push("");
-    lines.push(paint(color, "90", "Tested via npx @anbowork/proxy-check-cli"));
+    lines.push(boxLine(paint(color, "90", "Tested via npx @anbowork/proxy-check-cli")));
   }
 
+  lines.push(boxBottom());
   return lines.join("\n");
 }
 
@@ -1042,13 +1430,34 @@ export async function main(argv = process.argv.slice(2)) {
   const isSelfCheck =
     opts.subcommand === "me" ||
     (specs.length === 0 && ips.length === 0 && opts.subcommand !== "ai" && opts.subcommand !== "media");
-  if (isSelfCheck) {
+  const isSingleProxyReport =
+    specs.length === 1 &&
+    !opts.file &&
+    ips.length === 0 &&
+    !opts.direct &&
+    !opts.target &&
+    !hasActiveFilters({
+      onlyResidential: opts.onlyResidential,
+      onlyHomeBroadband: opts.onlyHomeBroadband,
+      ipTypes: opts.ipTypes,
+      onlyNative: opts.onlyNative,
+      cleanOnly: opts.cleanOnly,
+      maxRisk: opts.maxRisk,
+      countries: opts.countries,
+      maxLatency: opts.maxLatency,
+      requireAi: opts.requireAi
+    });
+  if (isSelfCheck || isSingleProxyReport) {
     opts.deep = true;
   }
 
+  const loopback = isLoopbackEndpoint(opts.endpoint);
   const selfAiServices = opts.noAi
     ? []
-    : opts.ai || (isLoopbackEndpoint(opts.endpoint) ? [] : [...DEFAULT_AI_SERVICES]);
+    : opts.ai || (loopback ? [] : [...REPORT_AI_SERVICES]);
+  const selfMediaServices = opts.noMedia
+    ? []
+    : opts.media || (loopback ? [] : [...DEFAULT_MEDIA_SERVICES]);
 
   const specRegistry = new WeakMap();
   const rawResults = [];
@@ -1061,28 +1470,54 @@ export async function main(argv = process.argv.slice(2)) {
         endpoint: opts.endpoint,
         provider: opts.provider,
         deep: true,
+        checkDns: !opts.endpoint,
+        checkTrace: !opts.endpoint,
         aiServices: selfAiServices,
-        mediaServices: opts.media || [],
+        mediaServices: selfMediaServices,
         probeUrls: opts.probeUrls,
-        aiConcurrency: opts.concurrency,
+        aiConcurrency: Math.max(opts.concurrency, 10),
         timeoutMs: opts.timeoutMs,
         retries: opts.retries
       });
       envRes.viaEnvProxy = envProxy.envVar;
+      envRes.verdict = buildDiagnosticVerdict(envRes, { share: Boolean(opts.share || opts.maskIp) });
       specRegistry.set(envRes, envProxy.spec);
       rawResults.push(envRes);
     } else {
-      directResult = await checkDirect({
-        endpoint: opts.endpoint,
-        provider: opts.provider,
-        deep: true,
-        checkDualStack: !opts.endpoint,
-        aiServices: selfAiServices,
-        mediaServices: opts.media || [],
-        probeUrls: opts.probeUrls,
-        aiConcurrency: opts.concurrency,
-        timeoutMs: opts.timeoutMs
-      });
+      const detectPortsTask = loopback
+        ? Promise.resolve([])
+        : Promise.all(
+            COMMON_LOCAL_PORTS.map(async (entry) => ({
+              ...entry,
+              open: await probeLocalPort(entry.port, { host: "127.0.0.1", timeoutMs: 200 })
+            }))
+          ).then((arr) =>
+            arr.filter((p) => p.open).map(({ port, protocol, app }) => ({ port, protocol, app }))
+          );
+
+      const [dirRes, detectedLocalProxies] = await Promise.all([
+        checkDirect({
+          endpoint: opts.endpoint,
+          provider: opts.provider,
+          deep: true,
+          checkDualStack: !opts.endpoint,
+          checkDns: !opts.endpoint,
+          checkTrace: !opts.endpoint,
+          aiServices: selfAiServices,
+          mediaServices: selfMediaServices,
+          probeUrls: opts.probeUrls,
+          aiConcurrency: Math.max(opts.concurrency, 10),
+          timeoutMs: opts.timeoutMs
+        }),
+        detectPortsTask
+      ]);
+      directResult = dirRes;
+      if (detectedLocalProxies.length > 0) {
+        directResult.detectedLocalProxies = detectedLocalProxies;
+        directResult.verdict = buildDiagnosticVerdict(directResult, {
+          share: Boolean(opts.share || opts.maskIp)
+        });
+      }
       rawResults.push(directResult);
     }
   } else if (opts.direct) {
@@ -1091,7 +1526,7 @@ export async function main(argv = process.argv.slice(2)) {
       provider: opts.provider,
       deep: opts.deep,
       aiServices: opts.noAi ? [] : opts.ai || [],
-      mediaServices: opts.media || [],
+      mediaServices: opts.noMedia ? [] : opts.media || [],
       probeUrls: opts.probeUrls,
       aiConcurrency: opts.concurrency,
       timeoutMs: opts.timeoutMs
@@ -1119,10 +1554,20 @@ export async function main(argv = process.argv.slice(2)) {
         target: opts.target,
         deep: opts.deep,
         checkRotation: opts.checkRotation,
-        aiServices: opts.noAi ? [] : opts.ai || [],
-        mediaServices: opts.media || [],
+        checkDns: isSingleProxyReport && !opts.endpoint,
+        checkTrace: isSingleProxyReport && !opts.endpoint,
+        aiServices: isSingleProxyReport
+          ? selfAiServices
+          : opts.noAi
+            ? []
+            : opts.ai || [],
+        mediaServices: isSingleProxyReport
+          ? selfMediaServices
+          : opts.noMedia
+            ? []
+            : opts.media || [],
         probeUrls: opts.probeUrls,
-        aiConcurrency: opts.concurrency,
+        aiConcurrency: isSingleProxyReport ? Math.max(opts.concurrency, 10) : opts.concurrency,
         timeoutMs: opts.timeoutMs,
         retries: opts.retries
       });
@@ -1169,6 +1614,15 @@ export async function main(argv = process.argv.slice(2)) {
     await fs.writeFile(opts.exportOk, exportedText, "utf8");
   }
 
+  const reportPath = opts.report || opts.pdf;
+  let savedReport = null;
+  if (reportPath) {
+    savedReport = await writeReportFile(reportPath, results, {
+      share: opts.share,
+      maskIp: opts.maskIp
+    });
+  }
+
   if (opts.jsonl) {
     for (const r of results) {
       console.log(JSON.stringify(r));
@@ -1198,7 +1652,11 @@ export async function main(argv = process.argv.slice(2)) {
         2
       )
     );
-  } else if (!filtersActive && results.length === 1 && (isSelfCheck || results[0].mode === "ip")) {
+  } else if (
+    !filtersActive &&
+    results.length === 1 &&
+    (isSelfCheck || results[0].mode === "ip" || isSingleProxyReport)
+  ) {
     console.log(
       formatDetailCard(results[0], {
         color: useColor,
@@ -1209,6 +1667,11 @@ export async function main(argv = process.argv.slice(2)) {
     if (opts.exportOk) {
       console.log(
         `\nExported ${exportedCount} healthy entries (${opts.exportFormat}) -> ${opts.exportOk}`
+      );
+    }
+    if (savedReport) {
+      console.log(
+        `\nReport saved (${savedReport.format.toUpperCase()}, ${savedReport.bytes} bytes) -> ${reportPath}`
       );
     }
   } else {
@@ -1235,6 +1698,11 @@ export async function main(argv = process.argv.slice(2)) {
     if (opts.exportOk) {
       console.log(
         `Exported ${exportedCount} healthy entries (${opts.exportFormat}) -> ${opts.exportOk}`
+      );
+    }
+    if (savedReport) {
+      console.log(
+        `Report saved (${savedReport.format.toUpperCase()}, ${savedReport.bytes} bytes) -> ${reportPath}`
       );
     }
   }
